@@ -9,6 +9,13 @@ import { FLAG_SENTENCE_START, FLAG_PARAGRAPH_END, FLAG_PROPER_NOUN, indexAtOffse
 
 const RAMP = [1.8, 1.5, 1.3, 1.15, 1.05];
 
+// Reprise progressive après un mot à longue pause (fin de phrase, fin de paragraphe) : les mots
+// suivants restent un peu plus longtemps, pour que l'œil se recale avant de repartir à pleine vitesse.
+// Seuils en "poids" de pause (1 = mot normal, 2.2 = fin de phrase, 2.8 = fin de paragraphe).
+const SETTLE_LONG = 2.6, SETTLE_MEDIUM = 2;
+const SETTLE_AFTER_LONG = [1.4, 1.22, 1.1];     // après une fin de paragraphe
+const SETTLE_AFTER_MEDIUM = [1.25, 1.12, 1.05]; // après une fin de phrase
+
 export class RsvpEngine {
     constructor({ onWord, onState, onEnd }) {
         this.onWord = onWord || (() => {});
@@ -23,6 +30,7 @@ export class RsvpEngine {
         this.properMult = 1;        // 1 = pas de pause sur les noms propres
         this.autoSpeed = false;     // accélération progressive pendant la lecture
         this.autoSpeedMax = 1.5;    // plafond : 1.5 = jusqu'à +50 % de la vitesse choisie
+        this.settle = true;         // reprise progressive après une longue pause
         this.boost = 0;             // mots/min gagnés par l'accélération
         this._streak = 0;           // mots lus d'affilée depuis le dernier palier
         this.onBoost = () => {};
@@ -46,10 +54,31 @@ export class RsvpEngine {
     get word() { return this.tokens ? this.tokens.words[this.index] : ''; }
     get offset() { return this.tokens ? this.tokens.offsets[this.index] : 0; }
 
+    /** Durée de pause propre au mot i (ponctuation, paragraphe), selon le réglage des pauses. */
+    _pause(i) { return 1 + (this.tokens.weights[i] - 1) * this.pauses; }
+
     _weight(i) {
-        let w = 1 + (this.tokens.weights[i] - 1) * this.pauses;
+        let w = this._pause(i);
         if (this.tokens.flags[i] & FLAG_PROPER_NOUN) w *= this.properMult;
+        if (this.settle) w *= this._settleFactor(i);
         return w;
+    }
+
+    /** Ralentissement des 3 mots qui suivent une longue pause (le plus fort des cas applicables). */
+    _settleFactor(i) {
+        let f = 1;
+        for (let back = 1; back <= 3 && i - back >= 0; back++) {
+            const p = this._pause(i - back);
+            const curve = p >= SETTLE_LONG ? SETTLE_AFTER_LONG : p >= SETTLE_MEDIUM ? SETTLE_AFTER_MEDIUM : null;
+            if (curve) f = Math.max(f, curve[back - 1]);
+        }
+        return f;
+    }
+
+    setSettle(on) {
+        if (on === this.settle) return;
+        this.settle = on;
+        if (this.tokens) this.load(this.tokens, this.index);
     }
 
     /** Vitesse réellement appliquée (vitesse choisie + accélération acquise). */
@@ -101,6 +130,25 @@ export class RsvpEngine {
     }
 
     toggle() { this.playing ? this.pause() : this.play(); }
+
+    /** Garde le mot courant ms de plus (le temps d'afficher un résumé), sans quitter la lecture. */
+    hold(ms) {
+        if (!this.playing) return;
+        this._due += ms;
+        clearTimeout(this._timer);
+        this._schedule();
+    }
+
+    /** Après un résumé : redémarrage en douceur, comme après une pause. */
+    rampAgain() { if (this.rampUp) this._ramp = 1; }
+
+    /** Fin anticipée d'un hold : le mot courant reprend sa durée normale à partir de maintenant. */
+    unhold() {
+        if (!this.playing) return;
+        this._due = performance.now() + this._weight(this.index) * this._unit();
+        clearTimeout(this._timer);
+        this._schedule();
+    }
 
     _delay(i) {
         let d = this._weight(i) * this._unit();

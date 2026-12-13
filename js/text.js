@@ -156,6 +156,89 @@ function letterCount(w) {
     return m ? m.length : 0;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Syllabes : un mot trop long est coupé entre deux syllabes (« anticonsti-tutionnellement » devient
+// « anticonsti- » / « tutionnellement »… mais jamais au milieu d'une syllabe).
+// Règles de coupure du français, qui conviennent aussi à l'anglais :
+//   voyelle-consonne-voyelle → avant la consonne (ca-fé) ;
+//   deux consonnes → entre elles (por-te), sauf groupes inséparables (ch, ph, th, gn, consonne + l/r :
+//   ta-ble, é-cri-re) qui restent avec la voyelle suivante ;
+//   trois consonnes ou plus → avant la dernière, ou avant le groupe inséparable (obs-ti-né, lec-tri-ce) ;
+//   voyelles qui se suivent → jamais séparées ; « qu » et « gu » comptent comme une consonne.
+// ---------------------------------------------------------------------------------------------
+
+const VOWELS = new Set(Array.from('aeiouyàâäéèêëîïôöùûüÿœæ'));
+const INSEPARABLE = new Set(['ch', 'ph', 'th', 'gn', 'sh', 'bl', 'cl', 'fl', 'gl', 'pl', 'br', 'cr', 'dr', 'fr', 'gr', 'pr', 'tr', 'vr', 'qu', 'gu']);
+
+/** Positions (index de caractère) où une nouvelle syllabe commence, hors début du mot. */
+export function syllableBreaks(word) {
+    const chars = Array.from(word);
+    const low = chars.map(c => c.toLowerCase());
+    const letter = i => /\p{L}/u.test(chars[i]);
+    const vowel = i => {
+        if (!letter(i) || !VOWELS.has(low[i])) return false;
+        if (low[i] === 'u' && i > 0 && (low[i - 1] === 'q' || (low[i - 1] === 'g' && i + 1 < low.length && VOWELS.has(low[i + 1])))) return false;
+        if (low[i] === 'y' && i > 0 && i + 1 < low.length && VOWELS.has(low[i - 1]) && VOWELS.has(low[i + 1])) return false; // pa-yer
+        return true;
+    };
+    // Noyaux vocaliques : [début, fin] des groupes de voyelles
+    const nuclei = [];
+    for (let i = 0; i < chars.length; i++) {
+        if (!vowel(i)) continue;
+        if (nuclei.length && nuclei[nuclei.length - 1][1] === i - 1) nuclei[nuclei.length - 1][1] = i;
+        else nuclei.push([i, i]);
+    }
+    const breaks = [];
+    for (let k = 1; k < nuclei.length; k++) {
+        const e = nuclei[k - 1][1], st = nuclei[k][0];
+        // Apostrophe ou autre signe entre deux voyelles (aujourd’hui) : coupure juste après.
+        let sep = -1;
+        for (let i = e + 1; i < st; i++) if (!letter(i)) sep = i;
+        if (sep >= 0) { breaks.push(sep + 1); continue; }
+        const between = st - e - 1;
+        if (between === 0) continue;                                   // voyelles contiguës
+        if (between === 1) { breaks.push(st - 1); continue; }          // ca-fé
+        const pair = low[st - 2] + low[st - 1];
+        breaks.push(INSEPARABLE.has(pair) ? st - 2 : st - 1);           // ta-ble, por-te, obs-ti-né
+    }
+    return breaks;
+}
+
+/**
+ * Coupe un morceau trop long sur ses syllabes : le moins de morceaux possible, de longueurs aussi
+ * égales que possible, chacun ≤ maxLen (tiret compris) et d'au moins 2 lettres.
+ * Retourne null si aucune combinaison de syllabes ne convient.
+ */
+function splitOnSyllables(piece, maxLen) {
+    const chars = Array.from(piece);
+    const L = chars.length;
+    const cuts = [0, ...syllableBreaks(piece), L];
+    const lettersIn = (a, b) => { let n = 0; for (let i = a; i < b; i++) if (/[\p{L}\p{N}]/u.test(chars[i])) n++; return n; };
+    const ideal = L / Math.ceil(L / (maxLen - 1));
+    const best = new Array(cuts.length).fill(null);
+    best[0] = { cost: 0, prev: -1 };
+    for (let j = 1; j < cuts.length; j++) {
+        for (let i = j - 1; i >= 0; i--) {
+            if (!best[i]) continue;
+            const last = j === cuts.length - 1;
+            const len = cuts[j] - cuts[i] + (last ? 0 : 1);   // + tiret ajouté
+            if (len > maxLen) break;                          // i plus petit = morceau plus long
+            const letters = lettersIn(cuts[i], cuts[j]);
+            if (letters < 2) continue;
+            const cost = best[i].cost + 100 + (len - ideal) ** 2 + (letters < 3 ? 40 : 0);
+            if (!best[j] || cost < best[j].cost) best[j] = { cost, prev: i };
+        }
+    }
+    if (!best[cuts.length - 1]) return null;
+    const bounds = [];
+    for (let j = cuts.length - 1; j > 0; j = best[j].prev) bounds.unshift([cuts[best[j].prev], cuts[j]]);
+    return bounds.map(([a, b], k) => {
+        const seg = chars.slice(a, b).join('');
+        const add = k < bounds.length - 1 && !seg.endsWith('-');
+        return { t: add ? seg + '-' : seg, added: add };
+    });
+}
+
 /** Découpe un mot trop long en morceaux ≤ maxLen, de préférence sur ses tirets. */
 export function splitLong(word, maxLen) {
     if (word.length <= maxLen) return [word];
@@ -172,9 +255,11 @@ export function splitLong(word, maxLen) {
     const result = [];   // { t: texte, added: tiret ajouté par la découpe (pas dans le mot) }
     for (const piece of pieces) {
         if (piece.length <= maxLen) { result.push({ t: piece, added: false }); continue; }
-        // Morceaux de tailles égales (à un caractère près) : jamais de petit reste en fin de mot
-        // (l'ancien calcul pouvait laisser « jk » ou une seule lettre). Découpe par caractère
-        // réel, pas par unité UTF-16, pour ne jamais couper une lettre en deux.
+        // Coupure entre deux syllabes, pour que chaque morceau se lise d'un coup d'œil.
+        const syllables = splitOnSyllables(piece, maxLen);
+        if (syllables) { result.push(...syllables); continue; }
+        // Sinon (longue suite de consonnes, sigle…) : morceaux de tailles égales, découpés par
+        // caractère réel, sans petit reste en fin de mot.
         const chars = Array.from(piece);
         const size = maxLen - 1;                       // place pour le tiret ajouté
         const n = Math.ceil(chars.length / size);

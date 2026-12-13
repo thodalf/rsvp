@@ -181,6 +181,7 @@ body.dragging .drop-overlay { display: grid; }
 .stage {
     position: absolute; inset: 0; display: grid; align-items: center;
     cursor: pointer;
+    --word-size: calc(clamp(2.1rem, 8.4vw, 4.4rem) * var(--font-scale));
 }
 .word {
     /* minmax(0, 1fr) : les colonnes gauche/droite restent égales même si un mot déborde,
@@ -189,7 +190,7 @@ body.dragging .drop-overlay { display: grid; }
     display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: baseline;
     width: 100%; white-space: pre;
     font-family: var(--font-read);
-    font-size: calc(clamp(2.1rem, 8.4vw, 4.4rem) * var(--font-scale) * var(--fit, 1));
+    font-size: calc(var(--word-size) * var(--fit, 1));
     font-weight: 500; letter-spacing: .01em; line-height: 1.2;
     font-variant-ligatures: none; font-kerning: normal;
     transform: translateY(-4vh);
@@ -200,6 +201,38 @@ body.dragging .drop-overlay { display: grid; }
 .word.message { grid-template-columns: 1fr; text-align: center; font-size: calc(1.4rem * var(--font-scale)); color: var(--muted); white-space: normal; padding: 0 24px; }
 .word.message .w-left, .word.message .w-right { display: none; }
 .word.message .w-pivot { color: var(--muted); }
+
+/* Dialogues : nom de la personne qui parle, centré sous la lettre rouge */
+.speaker {
+    position: absolute; left: 50%; translate: -50% 0;
+    top: calc(50% - 4vh + 1.12 * var(--word-size) * var(--fit, 1));
+    max-width: calc(100% - 32px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: var(--font-ui); font-size: calc(.95rem * var(--font-scale)); font-weight: 600;
+    letter-spacing: .02em; color: var(--accent); opacity: .8; pointer-events: none;
+}
+.speaker:empty, .stage.recapping .speaker, .stage:has(.word.message) .speaker { display: none; }
+
+/* Résumé avant un chapitre : remplace le mot le temps de le lire, puis la lecture continue */
+.recap {
+    position: absolute; left: 50%; top: 50%; translate: -50% -55%;
+    width: min(34rem, calc(100% - 40px)); padding: 22px 24px 18px;
+    background: var(--surface); color: var(--fg); border-radius: 16px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, .25); text-align: left; cursor: pointer;
+    animation: recap-in .35s ease;
+}
+.recap[hidden] { display: none; }
+.stage.recapping .word { visibility: hidden; }
+.recap-label { font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); font-weight: 600; margin-bottom: 8px; }
+.recap-meta { font-size: 1rem; font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+.recap-meta:empty { display: none; }
+.recap-text { font-size: .98rem; line-height: 1.5; color: var(--muted); margin: 0; }
+.recap-text:empty { display: none; }
+.recap-hint { font-size: .75rem; color: var(--muted); opacity: .7; margin-top: 12px; }
+.recap-timer { height: 2px; margin-top: 8px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
+.recap-timer div { height: 100%; background: var(--accent); opacity: .6; transform-origin: left; }
+@keyframes recap-in { from { opacity: 0; translate: -50% -50%; } to { opacity: 1; translate: -50% -55%; } }
+@keyframes recap-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .recap { animation: none; } }
 
 /* Repère : deux petits traits alignés sur la lettre de fixation (toujours au centre de l'écran) */
 .w-pivot { position: relative; }

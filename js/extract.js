@@ -134,6 +134,15 @@ export async function extractPdf(bytes, onProgress) {
  * détecté par hasEOL ou par un saut vertical. Les espaces manquants entre fragments sont
  * recréés d'après la distance horizontale : c'est ce qui évite les mots collés ou coupés.
  */
+// Ligatures typographiques (ﬀ ﬁ ﬂ ﬃ ﬄ ﬅ ﬆ) : beaucoup de PDF les placent comme un glyphe à part,
+// avec un léger décalage. Sans précaution, « effet » devenait « e ff et » et « affirmer » « a ffi rmer ».
+// « ff », « ffi », « ffl » ne sont jamais des mots : recollés même avec un décalage net.
+// « fi », « fl » peuvent l'être (« faire fi de ») : recollés seulement si l'écart est très faible.
+const LIGATURE_PIECE = /^(?:[\uFB00-\uFB06]+|ff|ffi|ffl)$/;
+const WEAK_LIGATURE_PIECE = /^(?:fi|fl)$/;
+const startsWithLigature = s => /^[\uFB00-\uFB06]/.test(s);
+const endsWithLigature = s => /[\uFB00-\uFB06]$/.test(s);
+
 export function pdfItemsToLines(items) {
     const lines = [];
     let cur = null;
@@ -154,11 +163,16 @@ export function pdfItemsToLines(items) {
 
         if (newLine) {
             if (cur) lines.push(cur);
-            cur = { text: it.str, x, y, h, xEnd: x + w };
+            cur = { text: it.str, x, y, h, xEnd: x + w, last: it.str };
         } else {
             const gap = x - cur.xEnd;
-            const needsSpace = gap > h * 0.12 && !/\s$/.test(cur.text) && !/^\s/.test(it.str);
+            const ligature = LIGATURE_PIECE.test(it.str) || LIGATURE_PIECE.test(cur.last) ||
+                startsWithLigature(it.str) || endsWithLigature(cur.last);
+            const weak = WEAK_LIGATURE_PIECE.test(it.str) || WEAK_LIGATURE_PIECE.test(cur.last);
+            const limit = ligature ? 0.45 : weak ? 0.2 : 0.12;
+            const needsSpace = gap > h * limit && !/\s$/.test(cur.text) && !/^\s/.test(it.str);
             cur.text += (needsSpace ? ' ' : '') + it.str;
+            cur.last = it.str;
             cur.xEnd = Math.max(cur.xEnd, x + w);
             cur.h = Math.max(cur.h, h);
         }
@@ -166,7 +180,11 @@ export function pdfItemsToLines(items) {
     }
     if (cur) lines.push(cur);
 
-    for (const l of lines) l.text = cleanChars(l.text).replace(/\s+/g, ' ').trim();
+    for (const l of lines) {
+        // Ligature entourée d'espaces dans un même fragment (« e ﬀ et ») : recollée au mot.
+        l.text = l.text.replace(/(\p{L}) ([\uFB00-\uFB06])/gu, '$1$2').replace(/([\uFB00-\uFB06]) (?=\p{Ll})/gu, '$1');
+        l.text = cleanChars(l.text).replace(/\s+/g, ' ').trim();
+    }
     return lines.filter(l => l.text.length > 0);
 }
 

@@ -25,8 +25,10 @@ Tout le texte passe par la même chaîne de nettoyage (`js/text.js`, `js/extract
 - **Encodage** : UTF-8, UTF-16 et Windows-1252 détectés automatiquement (plus d'accents cassés).
 - **Ponctuation française** : `« Bonjour » ,` s'affiche en un seul flash, les tirets de dialogue
   restent attachés au mot, `M.` ou `J. K.` ne sont pas pris pour des fins de phrase.
-- Les mots trop longs sont coupés en morceaux lisibles, de préférence sur leurs tirets, en parts
-  égales (jamais de reste d’une ou deux lettres ; une lettre isolée comme « t- » reste attachée).
+- Les mots trop longs sont coupés **entre deux syllabes** (`anticonstitu-` / `tionnellement`,
+  `dévelop-` / `pement`), de préférence sur leurs tirets, en morceaux aussi égaux que possible
+  (jamais de reste d’une lettre ; « t- » reste attaché). Repli en parts égales s’il n’y a pas de voyelle.
+- **Ligatures des PDF** (ﬀ ﬁ ﬂ ﬃ) recollées au mot : plus de « e ff et » ni de « a ffi rmer ».
 - Un mot trop large pour l’écran (téléphone, grande police) est affiché un peu plus petit au lieu
   d’avoir ses lettres coupées par le bord ; la lettre rouge reste au centre.
 
@@ -65,6 +67,16 @@ officiel de Gutenberg.
 - Démarrage en douceur après chaque pause, pause automatique si l'onglet est quitté.
 - **Écran maintenu allumé** pendant la lecture et 3 min après une pause (API Wake Lock, redemandée
   si le système la retire ; vidéo noire invisible en secours, et toujours sur iPhone installé).
+- **Reprise progressive** après une fin de phrase ou de paragraphe : les 3 mots suivants restent un
+  peu plus longtemps (×1,25 → ×1,05 après une phrase, ×1,4 → ×1,1 après un paragraphe) pour que l’œil
+  se recale. Le temps est compensé ailleurs : la vitesse affichée reste la vitesse réelle.
+- **Résumé avant chaque chapitre** (ou tous les ~1000 mots sans chapitres) : lieu, personnages du
+  passage qui commence et phrase-clé de ce qui précède (« Jusqu’ici : … »), le temps de la lire, puis
+  la lecture reprend ; toucher pour passer. Calculé sur l’appareil, sans IA : la phrase est une vraie
+  phrase du livre, choisie (pas reformulée).
+- **Dialogues** : le nom de la personne qui parle s’affiche sous la lettre rouge. Il vient des incises
+  (« dit Marius », « said Mrs. Bennet ») ; sans incise, alternance des deux interlocuteurs, et
+  « dit-elle » désigne l’interlocutrice récente. En cas de doute, aucun nom plutôt qu’un faux.
 - **Pause sur les noms propres** (aucune / légère / marquée) : un mot à majuscule hors début de
   phrase reste affiché plus longtemps.
 - **Accélération progressive** : +5 mots/min tous les 50 mots, jusqu'à +25 %, +50 % ou +100 %.
@@ -124,6 +136,8 @@ js/store.js       IndexedDB, réglages, reprise de l'ancienne version
 js/cloud.js       synchronisation Firebase (facultative)
 js/pwa.js         installation, mises à jour, partage, ouverture de fichiers, hors ligne
 js/wakelock.js    écran maintenu allumé pendant la lecture (Wake Lock + vidéo de secours)
+js/recap.js       résumés avant chaque chapitre (passages, lieu, personnages, phrase-clé)
+js/dialogue.js    dialogues : qui parle
 js/config.js      configuration Firebase (remplie par build.js)
 sw.js             service worker (hors ligne, partage, mises à jour)
 screens/          captures affichées lors de l'installation
@@ -151,6 +165,6 @@ Google Livres utilise le quota anonyme de Google, suffisant pour un usage person
 cd tests && npm install
 node run.mjs          # extraction et découpage (PDF, EPUB, HTML, Gutenberg, encodages)
 python3 make_pdf.py sample.pdf && python3 ui_test.py   # parcours complet dans Chromium (Playwright)
-python3 mobile_test.py   # téléphone : mots jamais coupés, écran maintenu allumé
+python3 mobile_test.py   # téléphone : mots jamais coupés, écran allumé, résumés, dialogues
 python3 pwa_test.py   # webapp : manifeste, hors ligne, partage de fichiers, raccourcis, installation iPhone
 ```
