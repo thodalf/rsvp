@@ -10,6 +10,8 @@ import { RsvpEngine } from './engine.js';
 import * as cloud from './cloud.js';
 import { initPwa } from './pwa.js';
 import { KeepAwake } from './wakelock.js';
+import { buildSegments, recapFor } from './recap.js';
+import { buildSpeakers } from './dialogue.js';
 
 const $ = id => document.getElementById(id);
 
@@ -72,6 +74,7 @@ const engine = new RsvpEngine({
             $('toast').hidden = true;
             if (settings.music) { lastMoodSeg = -1; ambience.start(moodAt(engine.index)); }
         } else {
+            hideRecap();
             clearTimeout(awakeTimer);
             awakeTimer = setTimeout(() => keepAwake.disable(), AWAKE_AFTER_PAUSE);
             ambience.stop();
@@ -112,6 +115,7 @@ function applySettings() {
     engine.autoSpeedMax = settings.autoSpeedMax;
     if (engine.pauses !== settings.pauses) engine.setPauses(settings.pauses);
     engine.setProperMult(settings.properPause);
+    engine.setSettle(settings.settle);
     ambience.setVolume(settings.musicVolume);
     if (!settings.music) ambience.shutdown();
     $('wpmOut').textContent = engine.effectiveWpm;
@@ -129,6 +133,9 @@ function updateSettings(patch) {
         const offset = engine.offset;
         current.tokens = tokenize(current.text, settings.maxLen);
         current.moodMap = null;
+        current.recap = null;
+        current.speakers = null;
+        scheduleSpeakers();
         engine.load(current.tokens, indexAtOffset(current.tokens.offsets, offset));
     }
     clearTimeout(settingsPushTimer);
@@ -140,6 +147,9 @@ function fillSettingsForm() {
     $('sPauses').value = String(settings.pauses);
     $('sMaxLen').value = settings.maxLen; $('sMaxLenOut').textContent = settings.maxLen + ' lettres';
     $('sRamp').checked = settings.rampUp;
+    $('sRecap').checked = settings.recap;
+    $('sSpeaker').checked = settings.speaker;
+    $('sSettle').checked = settings.settle;
     $('sFontScale').value = String(settings.fontScale);
     $('sFont').value = settings.font;
     $('sTheme').value = settings.theme;
@@ -163,6 +173,12 @@ function bindSettingsForm() {
     $('sMaxLen').addEventListener('input', e => { $('sMaxLenOut').textContent = e.target.value + ' lettres'; });
     $('sMaxLen').addEventListener('change', e => updateSettings({ maxLen: Number(e.target.value) }));
     $('sRamp').addEventListener('change', e => updateSettings({ rampUp: e.target.checked }));
+    $('sRecap').addEventListener('change', e => updateSettings({ recap: e.target.checked }));
+    $('sSpeaker').addEventListener('change', e => {
+        updateSettings({ speaker: e.target.checked });
+        if (current) { scheduleSpeakers(); renderSpeaker(engine.index); }
+    });
+    $('sSettle').addEventListener('change', e => updateSettings({ settle: e.target.checked }));
     $('sFontScale').addEventListener('change', e => updateSettings({ fontScale: Number(e.target.value) }));
     $('sFont').addEventListener('change', e => updateSettings({ font: e.target.value }));
     $('sTheme').addEventListener('change', e => updateSettings({ theme: e.target.value }));
@@ -468,6 +484,7 @@ async function openBook(id) {
 
     const tokens = tokenize(text, settings.maxLen);
     current = { book, text, tokens };
+    scheduleSpeakers();
     $('readerTitle').textContent = book.title;
     $('readerAuthor').textContent = book.author || '';
     document.title = book.title + ' — Lecture rapide';
@@ -485,6 +502,7 @@ async function closeReader() {
     engine.pause();
     clearTimeout(awakeTimer);
     keepAwake.disable();
+    hideRecap();
     ambience.shutdown();
     engine.resetBoost();
     await saveProgress(true);
@@ -501,7 +519,7 @@ function showScreen(name) {
     $('reader').hidden = name !== 'reader';
 }
 
-const wLeft = $('wLeft'), wPivot = $('wPivot'), wRight = $('wRight'), wordEl = $('word'), fill = $('progressFill');
+const wLeft = $('wLeft'), wPivot = $('wPivot'), wRight = $('wRight'), wordEl = $('word'), fill = $('progressFill'), stageEl = $('stage');
 
 function renderWord(i) {
     if (!current) return;
@@ -513,6 +531,9 @@ function renderWord(i) {
     wPivot.textContent = chars[p] || '';
     wRight.textContent = chars.slice(p + 1).join('');
     fitWord();
+    renderSpeaker(i);
+    if (engine.playing && settings.recap && i === lastRenderedIndex + 1) maybeRecap(i);
+    lastRenderedIndex = i;
     fill.style.transform = `scaleX(${engine.ratio})`;
     if (settings.music && engine.playing && settings.musicMood === 'auto') {
         const seg = (i / MOOD_SEGMENT) | 0;
@@ -527,6 +548,83 @@ function renderWord(i) {
  * chaque moitié du mot doit tenir dans une moitié d'écran. Une seule mesure par mot : les
  * largeurs sont proportionnelles à la taille de police.
  */
+// ---------------------------------------------------------------------------------------------
+// Résumé avant chaque chapitre (ou ~1000 mots) : lieu, personnages, phrase-clé du passage précédent
+// ---------------------------------------------------------------------------------------------
+
+let lastRenderedIndex = -1;
+let recapTimer = null;
+
+function recapData() {
+    if (!current.recap) {
+        const segments = buildSegments(current.tokens);
+        current.recap = { segments, byStart: new Map(segments.map((s, k) => [s.start, k])), cache: new Map() };
+    }
+    return current.recap;
+}
+
+/** En lecture, quand on entre dans un nouveau passage : affiche son résumé et retient le mot le temps de le lire. */
+function maybeRecap(i) {
+    const data = recapData();
+    const k = data.byStart.get(i);
+    if (!k) return;                                // pas un début de passage, ou tout début du livre
+    if (!data.cache.has(k)) data.cache.set(k, recapFor(current.tokens, current.text, data.segments, k));
+    const r = data.cache.get(k);
+    const meta = [r.place && '📍 ' + r.place, r.characters.length && '👤 ' + r.characters.join(', ')].filter(Boolean).join('   ');
+    if (!meta && !r.context) return;               // rien d'utile à dire
+    $('recapLabel').textContent = r.label || 'Suite de la lecture';
+    $('recapMeta').textContent = meta;
+    $('recapText').textContent = r.context ? 'Jusqu’ici : « ' + r.context.replace(/^[«“"]\s*|\s*[»”"]$/gu, '') + ' »' : '';
+    // Temps de lecture de la carte, à un rythme de lecture classique (plus lent que le RSVP)
+    const count = wordsInText(meta + ' ' + r.context);
+    const ms = Math.max(3000, Math.min(15000, count * 60000 / Math.min(engine.effectiveWpm, 260) + 1500));
+    const bar = $('recapTimer');
+    bar.style.animation = 'none';
+    void bar.offsetWidth;                          // relance l'animation du compte à rebours
+    bar.style.animation = `recap-countdown ${ms}ms linear forwards`;
+    $('recap').hidden = false;
+    $('stage').classList.add('recapping');
+    engine.hold(ms);
+    clearTimeout(recapTimer);
+    recapTimer = setTimeout(() => hideRecap(), ms);
+}
+
+function recapVisible() { return !$('recap').hidden; }
+
+/** Ferme la carte. skip = l'utilisateur a touché l'écran : la lecture reprend tout de suite. */
+function hideRecap(skip = false) {
+    clearTimeout(recapTimer);
+    if (!recapVisible()) return;
+    $('recap').hidden = true;
+    $('stage').classList.remove('recapping');
+    if (skip) engine.unhold();
+    engine.rampAgain();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dialogues : qui parle ?
+// ---------------------------------------------------------------------------------------------
+
+const speakerEl = $('speaker');
+
+/** Analyse des dialogues du livre, en tâche de fond juste après l'ouverture (quelques centaines de ms). */
+function scheduleSpeakers() {
+    const book = current;
+    const run = () => {
+        if (current !== book || book.speakers || !settings.speaker) return;
+        try { book.speakers = buildSpeakers(book.tokens, book.text); } catch { book.speakers = { names: [], ids: new Int16Array(0) }; }
+        if (current === book) renderSpeaker(engine.index);
+    };
+    if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 1500 }); else setTimeout(run, 300);
+}
+
+function renderSpeaker(i) {
+    const sp = settings.speaker && current && current.speakers;
+    const id = sp && i < sp.ids.length ? sp.ids[i] : -1;
+    const name = id >= 0 ? sp.names[id] : '';
+    if (speakerEl.textContent !== name) speakerEl.textContent = name;
+}
+
 let currentFit = 1;
 function fitWord() {
     const half = wordEl.clientWidth / 2 - 10;
@@ -537,12 +635,12 @@ function fitWord() {
     const fit = natural > half ? Math.max(0.2, half / natural) : 1;
     if (Math.abs(fit - currentFit) > 0.005) {
         currentFit = fit;
-        wordEl.style.setProperty('--fit', fit.toFixed(3));
+        stageEl.style.setProperty('--fit', fit.toFixed(3));
     }
 }
 
 function showMessage(msg) {
-    if (currentFit !== 1) { currentFit = 1; wordEl.style.removeProperty('--fit'); }
+    if (currentFit !== 1) { currentFit = 1; stageEl.style.removeProperty('--fit'); }
     wordEl.classList.add('message');
     wLeft.textContent = ''; wRight.textContent = '';
     wPivot.textContent = msg;
@@ -634,7 +732,7 @@ function bindReader() {
             engine.stepSentence(dx > 0 ? -1 : 1);
             if (!wasPlaying) renderPaused();
         } else if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
-            engine.toggle();
+            if (recapVisible()) hideRecap(true); else engine.toggle();
         }
     });
     // Pendant la lecture, les commandes sont invisibles : tout toucher met en pause
@@ -652,7 +750,9 @@ function onKey(e) {
     switch (e.key) {
         case ' ': case 'k': case 'K':
             if (tag === 'button' && e.key === ' ' && e.target.id !== 'btnPlay' && !engine.playing) return;
-            e.preventDefault(); engine.toggle(); break;
+            e.preventDefault();
+            if (recapVisible() && engine.playing) hideRecap(true); else engine.toggle();
+            break;
         case 'ArrowLeft':
             e.preventDefault();
             e.shiftKey ? engine.stepWord(-1) : engine.stepSentence(-1);

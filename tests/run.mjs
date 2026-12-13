@@ -11,7 +11,7 @@ globalThis.JSZip = JSZip;
 globalThis.pdfjsLib = pdfjsLib;
 
 const { FLAG_PROPER_NOUN, tokenize, textFromPlain, splitLong, pivotIndex, indexAtOffset, joinLines, FLAG_SENTENCE_START, FLAG_PARAGRAPH_END } = await import('../js/text.js');
-const { extractAny, extractHtmlString, decodeBytes, sniffFormat } = await import('../js/extract.js');
+const { extractAny, extractHtmlString, decodeBytes, sniffFormat, pdfItemsToLines } = await import('../js/extract.js');
 
 let passed = 0;
 const test = async (name, fn) => {
@@ -31,17 +31,31 @@ await test('mots composés courts non coupés, longs coupés proprement', () => 
     assert.ok(parts.every(p => p.length <= 13), parts.join('|'));
     assert.equal(parts.map(p => p.replace(/-$/, '')).join(''), 'anticonstitutionnellement');
 });
-await test('découpe : morceaux équilibrés, jamais de reste d’une ou deux lettres', () => {
+await test('découpe : jamais de reste d’une lettre, longueur max respectée', () => {
     const letters = w => (w.match(/[\p{L}\p{N}]/gu) || []).length;
     const alpha = 'abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz';
     for (let len = 9; len <= 45; len++) for (let maxLen = 8; maxLen <= 20; maxLen++) {
         const word = alpha.slice(0, len);
         const parts = splitLong(word, maxLen);
         assert.equal(parts.map(x => x.replace(/-$/, '')).join(''), word, `${word} / ${maxLen}`);
-        assert.ok(parts.every(x => letters(x) >= 3 && x.length <= maxLen), `${maxLen}: ${parts.join('|')}`);
+        assert.ok(parts.every(x => letters(x) >= 2 && x.length <= maxLen), `${maxLen}: ${parts.join('|')}`);
     }
-    assert.deepEqual(splitLong('abcdefghijklmnopqrstuvwxyzabcdefghijk', 8),
-        ['abcdefg-', 'hijklm-', 'nopqrs-', 'tuvwxy-', 'zabcde-', 'fghijk']);
+    // Sans voyelle (sigle, suite de consonnes) : repli sur des morceaux égaux
+    assert.deepEqual(splitLong('BCDFGHJKLMNPQRSTVWXZBCDFGHJKLMN', 13), ['BCDFGHJKLMN-', 'PQRSTVWXZB-', 'CDFGHJKLMN']);
+});
+await test('découpe sur les syllabes', async () => {
+    const { syllableBreaks } = await import('../js/text.js');
+    const sy = w => { const b = syllableBreaks(w); return Array.from(w).map((c, i) => (b.includes(i) ? '·' : '') + c).join(''); };
+    assert.equal(sy('anticonstitutionnellement'), 'an·ti·cons·ti·tu·tion·nel·le·ment');
+    assert.equal(sy('électroencéphalographiquement'), 'é·lec·troen·cé·pha·lo·gra·phi·que·ment');
+    assert.equal(sy('obstinément'), 'obs·ti·né·ment');
+    assert.equal(sy('quelquefois'), 'quel·que·fois');
+    assert.equal(sy('développement'), 'dé·ve·lop·pe·ment');
+    assert.equal(sy('aujourd’hui'), 'au·jourd’·hui');
+    assert.deepEqual(splitLong('anticonstitutionnellement', 13), ['anticonstitu-', 'tionnellement']);
+    assert.deepEqual(splitLong('anticonstitutionnellement', 10), ['anticons-', 'titution-', 'nellement']);
+    assert.deepEqual(splitLong('développement,', 10), ['dévelop-', 'pement,']);
+    assert.deepEqual(splitLong('« incompréhensiblement »,', 13), ['« incom-', 'préhensi-', 'blement »,']);
 });
 await test('découpe : ponctuation et lettres isolées rattachées, accents intacts', () => {
     const letters = w => (w.match(/[\p{L}\p{N}]/gu) || []).length;
@@ -52,6 +66,18 @@ await test('découpe : ponctuation et lettres isolées rattachées, accents inta
             assert.equal(parts.join('').replace(/-/g, ''), w.replace(/-/g, ''), `${maxLen}: ${parts.join('|')}`);
         }
     }
+});
+await test('PDF : ligatures ff/ffi/fi recollées au mot, vrais espaces gardés', () => {
+    const item = (str, x, w) => ({ str, transform: [10, 0, 0, 10, x, 700], width: w, height: 10, hasEOL: false });
+    const line = items => pdfItemsToLines(items).map(l => l.text).join(' / ');
+    // pdf.js sort la ligature comme fragment séparé, décalé de 2 à 4 % de la hauteur de ligne… ou plus
+    assert.equal(line([item('un e', 0, 22), item('ff', 24.5, 6), item('et', 32.5, 9)]), 'un effet');
+    assert.equal(line([item('a', 0, 5), item('ﬃ', 8, 8), item('rmer', 18, 20)]), 'affirmer');
+    assert.equal(line([item('dé', 0, 10), item('fi', 11, 5), item('nir', 17, 12)]), 'définir');
+    assert.equal(line([item('e ﬀ et', 0, 30)]), 'effet');
+    // « faire fi de » : vrais espaces (≈ 0,3 em) conservés ; texte ordinaire inchangé
+    assert.equal(line([item('faire', 0, 25), item('fi', 28, 5), item('de', 36, 10)]), 'faire fi de');
+    assert.equal(line([item('le', 0, 10), item('chat', 13, 20)]), 'le chat');
 });
 await test('aucun mot perdu ni modifié', () => {
     const text = 'Il était une fois, en 1815, un évêque.\nLe deuxième paragraphe commence ici et finit là.';
@@ -179,6 +205,51 @@ await test('pause sur les noms propres allonge leur durée sans changer la vites
     assert.ok(Math.abs(w(3) / w(0) - 2) < 1e-9);
     const total = t.words.reduce((a, _, i) => a + w(i), 0);
     assert.ok(Math.abs(total - t.words.length * 100) < 1e-6, 'moyenne = 100 ms à 600 mots/min');
+});
+await test('reprise progressive après une fin de phrase, vitesse moyenne conservée', async () => {
+    const { RsvpEngine } = await import('../js/engine.js');
+    const e = new RsvpEngine({});
+    e.pauses = 1; e.properMult = 1; e.setWpm(300);
+    const t = tokenize('le chat dort sur le tapis rouge. Il se lève puis il mange sa pâtée tranquillement dans la cuisine');
+    e.load(t);
+    const w = i => e._weight(i) * e._unit();
+    const end = t.words.indexOf('rouge.');
+    // les 3 mots après le point ralentissent de moins en moins, puis retour à la normale
+    assert.ok(w(end + 1) > w(end + 2) && w(end + 2) > w(end + 3) && w(end + 3) > w(end + 4), [1, 2, 3, 4].map(k => w(end + k).toFixed(1)).join(' '));
+    assert.ok(Math.abs(w(end + 5) - w(end + 6)) < 1e-9 || e._settleFactor(end + 5) === 1);
+    const total = t.words.reduce((a, _, i) => a + w(i), 0);
+    assert.ok(Math.abs(total - t.words.length * 200) < 1e-6, 'moyenne = 200 ms à 300 mots/min');
+    // désactivable, et sans effet en vitesse constante (pauses = 0)
+    e.setSettle(false);
+    assert.equal(e._weight(end + 1), e._pause(end + 1));
+    e.setSettle(true); e.setPauses(0);
+    assert.equal(e._settleFactor(end + 1), 1);
+    // un paragraphe ralentit davantage qu'une phrase
+    const t2 = tokenize('un deux trois quatre.\nCinq six sept huit. Neuf dix onze douze');
+    const e2 = new RsvpEngine({}); e2.load(t2);
+    assert.ok(e2._settleFactor(4) > e2._settleFactor(8), `${e2._settleFactor(4)} > ${e2._settleFactor(8)}`);
+});
+await test('résumés : passages par chapitre et par blocs de ~1000 mots', async () => {
+    const { buildSegments, recapFor } = await import('../js/recap.js');
+    const para = n => Array.from({ length: n }, (_, k) =>
+        `Marius regardait Cosette dans le jardin. Le soir, Marius revint à Paris, numéro ${k}.`).join('\n');
+    const toc = 'TABLE\nChapitre I\nChapitre II\nChapitre III\n';
+    const text = toc + 'Chapitre I\n' + para(40) + '\nChapitre II\n' + para(200) + '\nChapitre III\n' + para(10);
+    const t = tokenize(text, 13);
+    const segs = buildSegments(t);
+    const chapters = segs.filter(s => s.chapter).map(s => s.label);
+    assert.deepEqual(chapters.slice(0, 2), ['Chapitre I', 'Chapitre II'], chapters.join(' | '));   // table des matières ignorée
+    assert.ok(segs.every((s, k) => k === 0 || s.end - s.start >= 150 || k === segs.length - 1));
+    assert.ok(segs.some(s => !s.chapter && s.start > 0), 'le long chapitre II est recoupé en blocs');
+    const long = segs.filter(s => s.start > 0).map(s => s.end - s.start);
+    assert.ok(Math.max(...long) < 1400, long.join(','));
+    // chaque passage commence par un début de phrase
+    for (const s of segs) assert.ok(s.start === 0 || (t.flags[s.start] & FLAG_SENTENCE_START), t.words[s.start]);
+    const k = segs.findIndex(s => s.label === 'Chapitre II');
+    const r = recapFor(t, text, segs, k);
+    assert.deepEqual(r.characters.slice(0, 2), ['Marius', 'Cosette']);
+    assert.equal(r.place, 'Paris');
+    assert.ok(r.context.includes('Marius'), r.context);
 });
 await test('carte des ambiances', async () => {
     const { buildMoodMap, moodOfWord } = await import('../js/mood.js');
