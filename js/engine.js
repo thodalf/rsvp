@@ -131,25 +131,6 @@ export class RsvpEngine {
 
     toggle() { this.playing ? this.pause() : this.play(); }
 
-    /** Garde le mot courant ms de plus (le temps d'afficher un résumé), sans quitter la lecture. */
-    hold(ms) {
-        if (!this.playing) return;
-        this._due += ms;
-        clearTimeout(this._timer);
-        this._schedule();
-    }
-
-    /** Après un résumé : redémarrage en douceur, comme après une pause. */
-    rampAgain() { if (this.rampUp) this._ramp = 1; }
-
-    /** Fin anticipée d'un hold : le mot courant reprend sa durée normale à partir de maintenant. */
-    unhold() {
-        if (!this.playing) return;
-        this._due = performance.now() + this._weight(this.index) * this._unit();
-        clearTimeout(this._timer);
-        this._schedule();
-    }
-
     _delay(i) {
         let d = this._weight(i) * this._unit();
         if (this._ramp < RAMP.length) d *= RAMP[this._ramp++];
@@ -179,6 +160,7 @@ export class RsvpEngine {
             }
         }
         this.onWord(this.index);
+        if (!this.playing) return;   // mis en pause pendant l'affichage (résumé de chapitre)
         const now = performance.now();
         // Si l'onglet a été gelé (veille), on repart proprement au lieu d'enchaîner les mots en rafale.
         if (now - this._due > 1000) this._due = now;

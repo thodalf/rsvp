@@ -229,27 +229,48 @@ await test('reprise progressive après une fin de phrase, vitesse moyenne conser
     const e2 = new RsvpEngine({}); e2.load(t2);
     assert.ok(e2._settleFactor(4) > e2._settleFactor(8), `${e2._settleFactor(4)} > ${e2._settleFactor(8)}`);
 });
-await test('résumés : passages par chapitre et par blocs de ~1000 mots', async () => {
+await test('résumés : passages par chapitre et par changement de scène, jamais dans un dialogue', async () => {
     const { buildSegments, recapFor } = await import('../js/recap.js');
     const para = n => Array.from({ length: n }, (_, k) =>
         `Marius regardait Cosette dans le jardin. Le soir, Marius revint à Paris, numéro ${k}.`).join('\n');
+    const dialogue = n => Array.from({ length: n }, (_, k) =>
+        k % 2 ? `— Oui, répondit Cosette, encore ${k}.` : `— Vraiment ? demanda Marius, fois ${k}.`).join('\n');
     const toc = 'TABLE\nChapitre I\nChapitre II\nChapitre III\n';
-    const text = toc + 'Chapitre I\n' + para(40) + '\nChapitre II\n' + para(200) + '\nChapitre III\n' + para(10);
+    // Chapitre II : long, avec un changement de scène (« Le lendemain ») et de longs dialogues
+    const ch2 = para(60) + '\n' + dialogue(80) + '\nLe lendemain, Marius partit très tôt pour la campagne avec Cosette.\n' + para(60) + '\n' + dialogue(80) + '\n' + para(40);
+    const text = toc + 'Chapitre I\n' + para(40) + '\nChapitre II\n' + ch2 + '\nChapitre III\n' + para(10);
     const t = tokenize(text, 13);
     const segs = buildSegments(t);
     const chapters = segs.filter(s => s.chapter).map(s => s.label);
     assert.deepEqual(chapters.slice(0, 2), ['Chapitre I', 'Chapitre II'], chapters.join(' | '));   // table des matières ignorée
-    assert.ok(segs.every((s, k) => k === 0 || s.end - s.start >= 150 || k === segs.length - 1));
-    assert.ok(segs.some(s => !s.chapter && s.start > 0), 'le long chapitre II est recoupé en blocs');
-    const long = segs.filter(s => s.start > 0).map(s => s.end - s.start);
-    assert.ok(Math.max(...long) < 1400, long.join(','));
-    // chaque passage commence par un début de phrase
-    for (const s of segs) assert.ok(s.start === 0 || (t.flags[s.start] & FLAG_SENTENCE_START), t.words[s.start]);
+    const scenes = segs.filter(s => !s.chapter && s.start > 0);
+    assert.ok(scenes.some(s => t.words[s.start] === 'Le'), 'coupure sur « Le lendemain »');
+    for (const s of scenes) {
+        // ni le paragraphe qui commence ni celui d'avant ne sont des répliques
+        assert.ok(!/^[—«]/.test(t.words[s.start]), 'coupure dans un dialogue : ' + t.words.slice(s.start, s.start + 5).join(' '));
+        // juste après une réplique : seulement sur un changement de scène
+        let p = s.start - 1;
+        while (p > 0 && !(t.flags[p - 1] & FLAG_PARAGRAPH_END)) p--;
+        assert.ok(!/^[—«]/.test(t.words[p]) || t.words[s.start] === 'Le', 'coupure juste après une réplique');
+        assert.ok(s.end - s.start >= 150);
+    }
     const k = segs.findIndex(s => s.label === 'Chapitre II');
     const r = recapFor(t, text, segs, k);
     assert.deepEqual(r.characters.slice(0, 2), ['Marius', 'Cosette']);
     assert.equal(r.place, 'Paris');
     assert.ok(r.context.includes('Marius'), r.context);
+});
+await test('dialogues : une couleur par personnage, jamais la même entre deux interlocuteurs', async () => {
+    const { assignColors } = await import('../js/dialogue.js');
+    // 10 personnages, 8 couleurs : les 8 plus bavards ont chacun la leur
+    const names = Array.from({ length: 10 }, (_, k) => 'P' + k);
+    const ids = [];
+    for (let k = 0; k < 10; k++) for (let r = 0; r < 100 - k * 5; r++) ids.push(k);
+    // P9 (secondaire) répond à P1 puis P8 : il ne doit prendre la couleur d'aucun des deux
+    ids.push(1, 9, 8, 9);
+    const c = assignColors(names, Int16Array.from(ids));
+    assert.equal(new Set(c.slice(0, 8)).size, 8);
+    assert.ok(c[9] !== c[1] && c[9] !== c[8], c.join(','));
 });
 await test('carte des ambiances', async () => {
     const { buildMoodMap, moodOfWord } = await import('../js/mood.js');

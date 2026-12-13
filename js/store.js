@@ -112,8 +112,8 @@ export const DEFAULT_SETTINGS = {
     musicVolume: 0.35,
     musicMood: 'auto',  // 'auto' = selon le passage, sinon une ambiance fixe
     settle: true,       // reprise progressive de la vitesse après une fin de phrase/paragraphe
-    speaker: true,      // dialogues : nom de la personne qui parle sous la lettre rouge
-    recap: true,        // résumé (lieu, personnages, contexte) avant chaque chapitre ou ~1000 mots
+    speaker: true,      // dialogues : une couleur par personnage
+    recap: true,        // résumé (lieu, personnages, contexte) avant chaque chapitre ou changement de scène
     updatedAt: 0
 };
 

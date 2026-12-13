@@ -69,12 +69,12 @@ const engine = new RsvpEngine({
         btn.replaceChildren(icon(playing ? 'pause' : 'play'));
         btn.setAttribute('aria-label', playing ? 'Pause' : 'Lire');
         if (playing) {
+            hideRecap();
             clearTimeout(awakeTimer);
             keepAwake.enable();
             $('toast').hidden = true;
             if (settings.music) { lastMoodSeg = -1; ambience.start(moodAt(engine.index)); }
         } else {
-            hideRecap();
             clearTimeout(awakeTimer);
             awakeTimer = setTimeout(() => keepAwake.disable(), AWAKE_AFTER_PAUSE);
             ambience.stop();
@@ -553,7 +553,6 @@ function renderWord(i) {
 // ---------------------------------------------------------------------------------------------
 
 let lastRenderedIndex = -1;
-let recapTimer = null;
 
 function recapData() {
     if (!current.recap) {
@@ -575,37 +574,24 @@ function maybeRecap(i) {
     $('recapLabel').textContent = r.label || 'Suite de la lecture';
     $('recapMeta').textContent = meta;
     $('recapText').textContent = r.context ? 'Jusqu’ici : « ' + r.context.replace(/^[«“"]\s*|\s*[»”"]$/gu, '') + ' »' : '';
-    // Temps de lecture de la carte, à un rythme de lecture classique (plus lent que le RSVP)
-    const count = wordsInText(meta + ' ' + r.context);
-    const ms = Math.max(3000, Math.min(15000, count * 60000 / Math.min(engine.effectiveWpm, 260) + 1500));
-    const bar = $('recapTimer');
-    bar.style.animation = 'none';
-    void bar.offsetWidth;                          // relance l'animation du compte à rebours
-    bar.style.animation = `recap-countdown ${ms}ms linear forwards`;
+    // Vraie pause : la lecture ne reprend que quand le lecteur touche l'écran ou le bouton.
+    engine.pause();
     $('recap').hidden = false;
     $('stage').classList.add('recapping');
-    engine.hold(ms);
-    clearTimeout(recapTimer);
-    recapTimer = setTimeout(() => hideRecap(), ms);
 }
 
 function recapVisible() { return !$('recap').hidden; }
 
-/** Ferme la carte. skip = l'utilisateur a touché l'écran : la lecture reprend tout de suite. */
-function hideRecap(skip = false) {
-    clearTimeout(recapTimer);
+/** Ferme la carte (à la reprise de la lecture, ou en quittant le livre). */
+function hideRecap() {
     if (!recapVisible()) return;
     $('recap').hidden = true;
     $('stage').classList.remove('recapping');
-    if (skip) engine.unhold();
-    engine.rampAgain();
 }
 
 // ---------------------------------------------------------------------------------------------
 // Dialogues : qui parle ?
 // ---------------------------------------------------------------------------------------------
-
-const speakerEl = $('speaker');
 
 /** Analyse des dialogues du livre, en tâche de fond juste après l'ouverture (quelques centaines de ms). */
 function scheduleSpeakers() {
@@ -618,11 +604,23 @@ function scheduleSpeakers() {
     if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 1500 }); else setTimeout(run, 300);
 }
 
+const SPEAKER_COLORS = 8;
+let shownSpeaker = -1;
+
+/** Réplique d'un personnage : le mot prend la couleur de ce personnage (la même dans tout le livre). */
 function renderSpeaker(i) {
     const sp = settings.speaker && current && current.speakers;
     const id = sp && i < sp.ids.length ? sp.ids[i] : -1;
-    const name = id >= 0 ? sp.names[id] : '';
-    if (speakerEl.textContent !== name) speakerEl.textContent = name;
+    if (id === shownSpeaker) return;
+    shownSpeaker = id;
+    if (id < 0) {
+        delete wordEl.dataset.speaker;
+        wordEl.style.removeProperty('--speaker-color');
+    } else {
+        wordEl.dataset.speaker = sp.names[id];
+        const color = sp.colors ? sp.colors[id] : id % SPEAKER_COLORS;
+        wordEl.style.setProperty('--speaker-color', `var(--sp-${color})`);
+    }
 }
 
 let currentFit = 1;
@@ -703,6 +701,7 @@ function toggleFullscreen() {
 
 function bindReader() {
     $('btnPlay').addEventListener('click', () => engine.toggle());
+    $('recapContinue').addEventListener('click', () => engine.play());
     $('btnPrev').addEventListener('click', () => { engine.stepSentence(-1); renderPaused(); });
     $('btnNext').addEventListener('click', () => { engine.stepSentence(1); renderPaused(); });
     $('btnSlower').addEventListener('click', () => changeSpeed(-25));
@@ -732,7 +731,7 @@ function bindReader() {
             engine.stepSentence(dx > 0 ? -1 : 1);
             if (!wasPlaying) renderPaused();
         } else if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
-            if (recapVisible()) hideRecap(true); else engine.toggle();
+            engine.toggle();   // en pause sur un résumé : reprend la lecture
         }
     });
     // Pendant la lecture, les commandes sont invisibles : tout toucher met en pause
@@ -750,9 +749,7 @@ function onKey(e) {
     switch (e.key) {
         case ' ': case 'k': case 'K':
             if (tag === 'button' && e.key === ' ' && e.target.id !== 'btnPlay' && !engine.playing) return;
-            e.preventDefault();
-            if (recapVisible() && engine.playing) hideRecap(true); else engine.toggle();
-            break;
+            e.preventDefault(); engine.toggle(); break;
         case 'ArrowLeft':
             e.preventDefault();
             e.shiftKey ? engine.stepWord(-1) : engine.stepSentence(-1);
