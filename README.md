@@ -74,9 +74,12 @@ officiel de Gutenberg.
   passage qui commence et phrase-clé de ce qui précède (« Jusqu’ici : … »), le temps de la lire, puis
   la lecture reprend ; toucher pour passer. Calculé sur l’appareil, sans IA : la phrase est une vraie
   phrase du livre, choisie (pas reformulée).
-- **Dialogues** : le nom de la personne qui parle s’affiche sous la lettre rouge. Il vient des incises
-  (« dit Marius », « said Mrs. Bennet ») ; sans incise, alternance des deux interlocuteurs, et
-  « dit-elle » désigne l’interlocutrice récente. En cas de doute, aucun nom plutôt qu’un faux.
+- **Dialogues** : chaque personnage a sa couleur (pastel sur fond sombre, teinte plus soutenue sur
+  fond clair pour rester lisible) ; la narration garde la couleur normale et la lettre rouge ne change
+  pas. Les 8 personnages qui parlent le plus ont chacun la leur ; deux interlocuteurs n’ont jamais la
+  même. L’attribution vient des incises (« dit Marius », « said Mrs. Bennet ») ; sans incise,
+  alternance des deux interlocuteurs, et « dit-elle » désigne l’interlocutrice récente. En cas de
+  doute, couleur normale plutôt qu’une fausse.
 - **Pause sur les noms propres** (aucune / légère / marquée) : un mot à majuscule hors début de
   phrase reste affiché plus longtemps.
 - **Accélération progressive** : +5 mots/min tous les 50 mots, jusqu'à +25 %, +50 % ou +100 %.
@@ -137,7 +140,7 @@ js/cloud.js       synchronisation Firebase (facultative)
 js/pwa.js         installation, mises à jour, partage, ouverture de fichiers, hors ligne
 js/wakelock.js    écran maintenu allumé pendant la lecture (Wake Lock + vidéo de secours)
 js/recap.js       résumés avant chaque chapitre (passages, lieu, personnages, phrase-clé)
-js/dialogue.js    dialogues : qui parle
+js/dialogue.js    dialogues : qui parle, couleur de chaque personnage
 js/config.js      configuration Firebase (remplie par build.js)
 sw.js             service worker (hors ligne, partage, mises à jour)
 screens/          captures affichées lors de l'installation
@@ -165,6 +168,6 @@ Google Livres utilise le quota anonyme de Google, suffisant pour un usage person
 cd tests && npm install
 node run.mjs          # extraction et découpage (PDF, EPUB, HTML, Gutenberg, encodages)
 python3 make_pdf.py sample.pdf && python3 ui_test.py   # parcours complet dans Chromium (Playwright)
-python3 mobile_test.py   # téléphone : mots jamais coupés, écran allumé, résumés, dialogues
+python3 mobile_test.py   # téléphone : mots jamais coupés, écran allumé, résumés, couleurs des dialogues
 python3 pwa_test.py   # webapp : manifeste, hors ligne, partage de fichiers, raccourcis, installation iPhone
 ```

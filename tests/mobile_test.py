@@ -88,23 +88,27 @@ try:
         check(pg.evaluate("document.getElementById('reader').classList.contains('playing')"), '… et la lecture continue')
         pg.keyboard.press('Space'); pg.wait_for_timeout(100)
         pg.close()
-        print('Dialogues : qui parle')
-        pg = b.new_page(viewport={'width': 390, 'height': 800}, device_scale_factor=2)
+        print('Dialogues : une couleur par personnage')
+        pg = b.new_page(viewport={'width': 390, 'height': 800}, device_scale_factor=2, color_scheme='dark')
         intro = ' '.join(['Marius et Cosette marchaient.'] * 3)
         open_text(pg, intro + '\n\n« Bonjour, dit Marius, comment allez-vous ? »\n\n— Très bien, répondit Cosette.\n\n— Tant mieux.\n\nIls se turent.', '{"rampUp": false}')
-        seen = {}
+        pg.wait_for_timeout(600)   # analyse des dialogues en tâche de fond
+        seen, shot = {}, False
         for _ in range(40):
-            w = pg.evaluate("['wLeft','wPivot','wRight'].map(i => document.getElementById(i).textContent).join('')")
-            seen[w.replace('\u00a0', ' ')] = pg.inner_text('#speaker')
+            w = pg.evaluate("['wLeft','wPivot','wRight'].map(i => document.getElementById(i).textContent).join('')").replace('\u00a0', ' ')
+            seen[w] = pg.evaluate("[getComputedStyle(document.getElementById('wRight')).color, getComputedStyle(document.getElementById('wPivot')).color]")
+            if w == '« Bonjour,' and os.environ.get('SHOTS') and not shot:
+                pg.evaluate("document.getElementById('reader').classList.add('playing')"); pg.wait_for_timeout(300)
+                pg.screenshot(path=os.path.join(os.environ['SHOTS'], 'couleur-dialogue.png')); shot = True
+                pg.evaluate("document.getElementById('reader').classList.remove('playing')")
             pg.keyboard.press('Shift+ArrowRight'); pg.wait_for_timeout(30)
-        check(seen.get('« Bonjour,') == 'Marius', f"« Bonjour » → Marius ({seen.get('« Bonjour,')!r})")
-        check(seen.get('dit') == '' and seen.get('Marius,') == '', 'incise « dit Marius » : pas de nom (narration)')
-        check(seen.get('— Très') == 'Cosette', 'réplique suivante → Cosette')
-        check(seen.get('— Tant') == 'Marius', 'sans incise : alternance → Marius')
-        check(seen.get('Ils') == '' , 'narration : aucun nom')
-        pg.keyboard.press('Home')
-        for _ in range(3): pg.keyboard.press('Shift+ArrowRight')
-        if os.environ.get('SHOTS'): pg.screenshot(path=os.path.join(os.environ['SHOTS'], 'dialogue-mobile.png'))
+        narration = seen.get('Ils')[0]
+        marius, cosette = seen.get('« Bonjour,')[0], seen.get('— Très')[0]
+        check(marius != narration and cosette != narration and marius != cosette, f'répliques colorées, une couleur par personne ({marius} / {cosette} / narration {narration})')
+        check(seen.get('— Tant')[0] == marius, 'même personnage → même couleur')
+        check(seen.get('dit')[0] == narration, 'incise « dit Marius » : couleur normale')
+        check(seen.get('« Bonjour,')[1] == seen.get('Ils')[1], 'la lettre rouge ne change pas')
+        check(pg.evaluate("!document.getElementById('speaker')"), 'plus de nom affiché')
         pg.close()
         b.close()
     check(not errors, f'aucune erreur JavaScript {errors}')

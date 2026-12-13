@@ -202,15 +202,23 @@ body.dragging .drop-overlay { display: grid; }
 .word.message .w-left, .word.message .w-right { display: none; }
 .word.message .w-pivot { color: var(--muted); }
 
-/* Dialogues : nom de la personne qui parle, centré sous la lettre rouge */
-.speaker {
-    position: absolute; left: 50%; translate: -50% 0;
-    top: calc(50% - 4vh + 1.12 * var(--word-size) * var(--fit, 1));
-    max-width: calc(100% - 32px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-family: var(--font-ui); font-size: calc(.95rem * var(--font-scale)); font-weight: 600;
-    letter-spacing: .02em; color: var(--accent); opacity: .8; pointer-events: none;
+/* Dialogues : une couleur par personnage (la lettre rouge ne change pas). Pastels sur fond sombre ;
+   sur fond clair, des teintes plus soutenues des mêmes couleurs, sinon illisibles. */
+:root {
+    --sp-0: #2f6db3; --sp-1: #2e7d4a; --sp-2: #6b4fbf; --sp-3: #86660c;
+    --sp-4: #1d7570; --sp-5: #a3407a; --sp-6: #a2531c; --sp-7: #5a7a1e;
 }
-.speaker:empty, .stage.recapping .speaker, .stage:has(.word.message) .speaker { display: none; }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]):not([data-theme="sepia"]) {
+        --sp-0: #8ec5ff; --sp-1: #9be3a8; --sp-2: #c9b2ff; --sp-3: #f2dc8a;
+        --sp-4: #8fe0d8; --sp-5: #f5b2d9; --sp-6: #ffc89a; --sp-7: #b8d98a;
+    }
+}
+:root[data-theme="dark"] {
+    --sp-0: #8ec5ff; --sp-1: #9be3a8; --sp-2: #c9b2ff; --sp-3: #f2dc8a;
+    --sp-4: #8fe0d8; --sp-5: #f5b2d9; --sp-6: #ffc89a; --sp-7: #b8d98a;
+}
+.word[data-speaker] .w-left, .word[data-speaker] .w-right { color: var(--speaker-color); }
 
 /* Résumé avant un chapitre : remplace le mot le temps de le lire, puis la lecture continue */
 .recap {

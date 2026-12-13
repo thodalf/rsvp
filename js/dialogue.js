@@ -174,5 +174,32 @@ export function buildSpeakers(tokens, text) {
         lastWasDialogue = true;
         a = b;
     }
-    return { names, ids };
+    return { names, ids, colors: assignColors(names, ids) };
+}
+
+/**
+ * Une couleur (0…count-1) par personnage : les plus bavards ont chacun la leur ; les autres
+ * partagent, mais jamais avec la personne à qui ils répondent.
+ */
+export function assignColors(names, ids, count = 8) {
+    const spoken = new Array(names.length).fill(0);
+    for (const id of ids) if (id >= 0) spoken[id]++;
+    const order = names.map((_, k) => k).sort((x, y) => spoken[y] - spoken[x]);
+    const colors = new Array(names.length).fill(-1);
+    order.slice(0, count).forEach((id, rank) => { colors[id] = rank; });
+    // Interlocuteurs de chaque personnage secondaire (répliques qui se suivent)
+    const partners = names.map(() => new Set());
+    let prev = -1;
+    for (const id of ids) {
+        if (id < 0 || id === prev) continue;
+        if (prev >= 0) { partners[id].add(prev); partners[prev].add(id); }
+        prev = id;
+    }
+    for (const id of order.slice(count)) {
+        const taken = new Set([...partners[id]].map(p => colors[p]).filter(c => c >= 0));
+        let c = id % count;
+        for (let k = 0; k < count && taken.has(c); k++) c = (c + 1) % count;
+        colors[id] = c;
+    }
+    return colors;
 }

@@ -605,8 +605,6 @@ function hideRecap(skip = false) {
 // Dialogues : qui parle ?
 // ---------------------------------------------------------------------------------------------
 
-const speakerEl = $('speaker');
-
 /** Analyse des dialogues du livre, en tâche de fond juste après l'ouverture (quelques centaines de ms). */
 function scheduleSpeakers() {
     const book = current;
@@ -618,11 +616,23 @@ function scheduleSpeakers() {
     if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 1500 }); else setTimeout(run, 300);
 }
 
+const SPEAKER_COLORS = 8;
+let shownSpeaker = -1;
+
+/** Réplique d'un personnage : le mot prend la couleur de ce personnage (la même dans tout le livre). */
 function renderSpeaker(i) {
     const sp = settings.speaker && current && current.speakers;
     const id = sp && i < sp.ids.length ? sp.ids[i] : -1;
-    const name = id >= 0 ? sp.names[id] : '';
-    if (speakerEl.textContent !== name) speakerEl.textContent = name;
+    if (id === shownSpeaker) return;
+    shownSpeaker = id;
+    if (id < 0) {
+        delete wordEl.dataset.speaker;
+        wordEl.style.removeProperty('--speaker-color');
+    } else {
+        wordEl.dataset.speaker = sp.names[id];
+        const color = sp.colors ? sp.colors[id] : id % SPEAKER_COLORS;
+        wordEl.style.setProperty('--speaker-color', `var(--sp-${color})`);
+    }
 }
 
 let currentFit = 1;

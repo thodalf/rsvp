@@ -251,6 +251,18 @@ await test('résumés : passages par chapitre et par blocs de ~1000 mots', async
     assert.equal(r.place, 'Paris');
     assert.ok(r.context.includes('Marius'), r.context);
 });
+await test('dialogues : une couleur par personnage, jamais la même entre deux interlocuteurs', async () => {
+    const { assignColors } = await import('../js/dialogue.js');
+    // 10 personnages, 8 couleurs : les 8 plus bavards ont chacun la leur
+    const names = Array.from({ length: 10 }, (_, k) => 'P' + k);
+    const ids = [];
+    for (let k = 0; k < 10; k++) for (let r = 0; r < 100 - k * 5; r++) ids.push(k);
+    // P9 (secondaire) répond à P1 puis P8 : il ne doit prendre la couleur d'aucun des deux
+    ids.push(1, 9, 8, 9);
+    const c = assignColors(names, Int16Array.from(ids));
+    assert.equal(new Set(c.slice(0, 8)).size, 8);
+    assert.ok(c[9] !== c[1] && c[9] !== c[8], c.join(','));
+});
 await test('carte des ambiances', async () => {
     const { buildMoodMap, moodOfWord } = await import('../js/mood.js');
     assert.equal(moodOfWord('dans'), null);
