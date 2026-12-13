@@ -3,7 +3,7 @@
 // - reçoit les fichiers et liens partagés depuis d'autres apps (cible de partage) ;
 // - les mises à jour sont installées en arrière-plan puis appliquées quand l'app le demande,
 //   pour ne jamais recharger la page au milieu d'une lecture.
-const VERSION = 'v2.2.0';
+const VERSION = 'v2.3.0';
 const SHELL = `shell-${VERSION}`;
 const RUNTIME = 'runtime-v2';
 const INBOX = 'share-inbox';
@@ -11,7 +11,7 @@ const INBOX = 'share-inbox';
 const APP_SHELL = [
     './', './index.html', './manifest.json', './css/app.css',
     './js/app.js', './js/text.js', './js/extract.js', './js/sources.js', './js/store.js',
-    './js/engine.js', './js/cloud.js', './js/config.js', './js/mood.js', './js/ambience.js', './js/pwa.js',
+    './js/engine.js', './js/cloud.js', './js/config.js', './js/mood.js', './js/ambience.js', './js/pwa.js', './js/wakelock.js',
     './icons/favicon.svg', './icons/icon-32.png', './icons/icon-180.png', './icons/icon-192.png',
     './icons/icon-512.png', './icons/maskable-192.png', './icons/maskable-512.png'
 ];

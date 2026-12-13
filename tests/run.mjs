@@ -31,6 +31,28 @@ await test('mots composés courts non coupés, longs coupés proprement', () => 
     assert.ok(parts.every(p => p.length <= 13), parts.join('|'));
     assert.equal(parts.map(p => p.replace(/-$/, '')).join(''), 'anticonstitutionnellement');
 });
+await test('découpe : morceaux équilibrés, jamais de reste d’une ou deux lettres', () => {
+    const letters = w => (w.match(/[\p{L}\p{N}]/gu) || []).length;
+    const alpha = 'abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz';
+    for (let len = 9; len <= 45; len++) for (let maxLen = 8; maxLen <= 20; maxLen++) {
+        const word = alpha.slice(0, len);
+        const parts = splitLong(word, maxLen);
+        assert.equal(parts.map(x => x.replace(/-$/, '')).join(''), word, `${word} / ${maxLen}`);
+        assert.ok(parts.every(x => letters(x) >= 3 && x.length <= maxLen), `${maxLen}: ${parts.join('|')}`);
+    }
+    assert.deepEqual(splitLong('abcdefghijklmnopqrstuvwxyzabcdefghijk', 8),
+        ['abcdefg-', 'hijklm-', 'nopqrs-', 'tuvwxy-', 'zabcde-', 'fghijk']);
+});
+await test('découpe : ponctuation et lettres isolées rattachées, accents intacts', () => {
+    const letters = w => (w.match(/[\p{L}\p{N}]/gu) || []).length;
+    for (const w of ['«\u00A0électroencéphalographiquement\u00A0»,', 'va-t-elle-même-là-dessus', 'arc-en-ciel-extraordinaire']) {
+        for (let maxLen = 8; maxLen <= 20; maxLen++) {
+            const parts = splitLong(w, maxLen);
+            assert.ok(parts.every(x => letters(x) >= 2), `${maxLen}: ${parts.join('|')}`);
+            assert.equal(parts.join('').replace(/-/g, ''), w.replace(/-/g, ''), `${maxLen}: ${parts.join('|')}`);
+        }
+    }
+});
 await test('aucun mot perdu ni modifié', () => {
     const text = 'Il était une fois, en 1815, un évêque.\nLe deuxième paragraphe commence ici et finit là.';
     const { words } = tokenize(text, 30);

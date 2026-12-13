@@ -25,7 +25,10 @@ Tout le texte passe par la même chaîne de nettoyage (`js/text.js`, `js/extract
 - **Encodage** : UTF-8, UTF-16 et Windows-1252 détectés automatiquement (plus d'accents cassés).
 - **Ponctuation française** : `« Bonjour » ,` s'affiche en un seul flash, les tirets de dialogue
   restent attachés au mot, `M.` ou `J. K.` ne sont pas pris pour des fins de phrase.
-- Les mots trop longs sont coupés en morceaux lisibles, de préférence sur leurs tirets.
+- Les mots trop longs sont coupés en morceaux lisibles, de préférence sur leurs tirets, en parts
+  égales (jamais de reste d’une ou deux lettres ; une lettre isolée comme « t- » reste attachée).
+- Un mot trop large pour l’écran (téléphone, grande police) est affiché un peu plus petit au lieu
+  d’avoir ses lettres coupées par le bord ; la lettre rouge reste au centre.
 
 ## Livres achetés (Google Play, Kindle)
 
@@ -59,8 +62,9 @@ officiel de Gutenberg.
   et temps restant.
 - Pauses naturelles sur la ponctuation et les fins de paragraphe ; la vitesse affichée reste la
   vitesse réelle (la durée de base est compensée).
-- Démarrage en douceur après chaque pause, écran maintenu allumé, pause automatique si l'onglet
-  est quitté.
+- Démarrage en douceur après chaque pause, pause automatique si l'onglet est quitté.
+- **Écran maintenu allumé** pendant la lecture et 3 min après une pause (API Wake Lock, redemandée
+  si le système la retire ; vidéo noire invisible en secours, et toujours sur iPhone installé).
 - **Pause sur les noms propres** (aucune / légère / marquée) : un mot à majuscule hors début de
   phrase reste affiché plus longtemps.
 - **Accélération progressive** : +5 mots/min tous les 50 mots, jusqu'à +25 %, +50 % ou +100 %.
@@ -119,6 +123,7 @@ js/sources.js     Gutenberg, Google Livres et import par lien
 js/store.js       IndexedDB, réglages, reprise de l'ancienne version
 js/cloud.js       synchronisation Firebase (facultative)
 js/pwa.js         installation, mises à jour, partage, ouverture de fichiers, hors ligne
+js/wakelock.js    écran maintenu allumé pendant la lecture (Wake Lock + vidéo de secours)
 js/config.js      configuration Firebase (remplie par build.js)
 sw.js             service worker (hors ligne, partage, mises à jour)
 screens/          captures affichées lors de l'installation
@@ -146,5 +151,6 @@ Google Livres utilise le quota anonyme de Google, suffisant pour un usage person
 cd tests && npm install
 node run.mjs          # extraction et découpage (PDF, EPUB, HTML, Gutenberg, encodages)
 python3 make_pdf.py sample.pdf && python3 ui_test.py   # parcours complet dans Chromium (Playwright)
+python3 mobile_test.py   # téléphone : mots jamais coupés, écran maintenu allumé
 python3 pwa_test.py   # webapp : manifeste, hors ligne, partage de fichiers, raccourcis, installation iPhone
 ```
