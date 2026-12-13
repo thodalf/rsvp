@@ -9,6 +9,7 @@ import { store, textId, loadSettings, saveSettings, migrateLegacy } from './stor
 import { RsvpEngine } from './engine.js';
 import * as cloud from './cloud.js';
 import { initPwa } from './pwa.js';
+import { KeepAwake } from './wakelock.js';
 
 const $ = id => document.getElementById(id);
 
@@ -52,7 +53,9 @@ let settings = loadSettings();
 let current = null;          // { book, text, tokens }
 let lastSavedAt = 0;
 let lastCloudAt = 0;
-let wakeLock = null;
+const keepAwake = new KeepAwake();
+let awakeTimer = null;
+const AWAKE_AFTER_PAUSE = 3 * 60 * 1000;   // l'écran reste allumé 3 min après une pause
 const ambience = new Ambience();
 let lastMoodSeg = -1;
 
@@ -64,11 +67,13 @@ const engine = new RsvpEngine({
         btn.replaceChildren(icon(playing ? 'pause' : 'play'));
         btn.setAttribute('aria-label', playing ? 'Pause' : 'Lire');
         if (playing) {
-            acquireWakeLock();
+            clearTimeout(awakeTimer);
+            keepAwake.enable();
             $('toast').hidden = true;
             if (settings.music) { lastMoodSeg = -1; ambience.start(moodAt(engine.index)); }
         } else {
-            releaseWakeLock();
+            clearTimeout(awakeTimer);
+            awakeTimer = setTimeout(() => keepAwake.disable(), AWAKE_AFTER_PAUSE);
             ambience.stop();
             renderPaused();
             saveProgress(true);
@@ -110,6 +115,7 @@ function applySettings() {
     ambience.setVolume(settings.musicVolume);
     if (!settings.music) ambience.shutdown();
     $('wpmOut').textContent = engine.effectiveWpm;
+    if (current) fitWord();
     if (current && !engine.playing) renderPaused();
 }
 
@@ -477,6 +483,8 @@ async function openBook(id) {
 
 async function closeReader() {
     engine.pause();
+    clearTimeout(awakeTimer);
+    keepAwake.disable();
     ambience.shutdown();
     engine.resetBoost();
     await saveProgress(true);
@@ -504,6 +512,7 @@ function renderWord(i) {
     wLeft.textContent = chars.slice(0, p).join('');
     wPivot.textContent = chars[p] || '';
     wRight.textContent = chars.slice(p + 1).join('');
+    fitWord();
     fill.style.transform = `scaleX(${engine.ratio})`;
     if (settings.music && engine.playing && settings.musicMood === 'auto') {
         const seg = (i / MOOD_SEGMENT) | 0;
@@ -512,7 +521,28 @@ function renderWord(i) {
     if (engine.playing && Date.now() - lastSavedAt > 5000) saveProgress(false);
 }
 
+/**
+ * Réduit la taille d'un mot trop large pour l'écran (téléphone, grande police, mot très long)
+ * au lieu de laisser ses lettres sortir de l'écran. La lettre de fixation restant au centre,
+ * chaque moitié du mot doit tenir dans une moitié d'écran. Une seule mesure par mot : les
+ * largeurs sont proportionnelles à la taille de police.
+ */
+let currentFit = 1;
+function fitWord() {
+    const half = wordEl.clientWidth / 2 - 10;
+    if (half <= 0) return;
+    const pivotHalf = wPivot.getBoundingClientRect().width / 2;
+    const need = Math.max(wLeft.getBoundingClientRect().width, wRight.getBoundingClientRect().width) + pivotHalf;
+    const natural = need / currentFit;
+    const fit = natural > half ? Math.max(0.2, half / natural) : 1;
+    if (Math.abs(fit - currentFit) > 0.005) {
+        currentFit = fit;
+        wordEl.style.setProperty('--fit', fit.toFixed(3));
+    }
+}
+
 function showMessage(msg) {
+    if (currentFit !== 1) { currentFit = 1; wordEl.style.removeProperty('--fit'); }
     wordEl.classList.add('message');
     wLeft.textContent = ''; wRight.textContent = '';
     wPivot.textContent = msg;
@@ -567,15 +597,6 @@ async function saveProgress(force) {
     return pendingSave;
 }
 
-async function acquireWakeLock() {
-    try {
-        if ('wakeLock' in navigator && !wakeLock) {
-            wakeLock = await navigator.wakeLock.request('screen');
-            wakeLock.addEventListener('release', () => { wakeLock = null; });
-        }
-    } catch { wakeLock = null; }
-}
-function releaseWakeLock() { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
 
 function toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -793,6 +814,7 @@ async function main() {
         if (document.hidden) { engine.pause(); saveProgress(true); }
     });
     window.addEventListener('pagehide', () => saveProgress(true));
+    window.addEventListener('resize', () => { if (current) fitWord(); });
 
     const migrated = await migrateLegacy();
     settings = loadSettings();

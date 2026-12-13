@@ -169,18 +169,40 @@ export function splitLong(word, maxLen) {
     }
     if (current) pieces.push(current);
 
-    const result = [];
+    const result = [];   // { t: texte, added: tiret ajouté par la découpe (pas dans le mot) }
     for (const piece of pieces) {
-        if (piece.length <= maxLen) { result.push(piece); continue; }
+        if (piece.length <= maxLen) { result.push({ t: piece, added: false }); continue; }
+        // Morceaux de tailles égales (à un caractère près) : jamais de petit reste en fin de mot
+        // (l'ancien calcul pouvait laisser « jk » ou une seule lettre). Découpe par caractère
+        // réel, pas par unité UTF-16, pour ne jamais couper une lettre en deux.
+        const chars = Array.from(piece);
         const size = maxLen - 1;                       // place pour le tiret ajouté
-        const n = Math.ceil(piece.length / size);
-        const chunk = Math.ceil(piece.length / n);
-        for (let i = 0; i < piece.length; i += chunk) {
-            const seg = piece.slice(i, i + chunk);
-            result.push(i + chunk < piece.length && !seg.endsWith('-') ? seg + '-' : seg);
+        const n = Math.ceil(chars.length / size);
+        const base = Math.floor(chars.length / n), extra = chars.length % n;
+        let pos = 0;
+        for (let k = 0; k < n; k++) {
+            const len = base + (k < extra ? 1 : 0);
+            const seg = chars.slice(pos, pos + len).join('');
+            pos += len;
+            const add = k < n - 1 && !seg.endsWith('-');
+            result.push({ t: add ? seg + '-' : seg, added: add });
         }
     }
-    return result;
+    // Un morceau avec moins de 2 lettres (« t- », ponctuation seule…) est rattaché à son voisin,
+    // quitte à dépasser un peu la longueur maximale : un flash d'une lettre est illisible.
+    const bare = r => r.added ? r.t.slice(0, -1) : r.t;
+    for (let k = 0; k < result.length && result.length > 1; k++) {
+        if (letterCount(result[k].t) >= 2) continue;
+        if (k > 0) {
+            result[k - 1] = { t: bare(result[k - 1]) + result[k].t, added: result[k].added };
+            result.splice(k, 1);
+        } else {
+            result[1] = { t: bare(result[0]) + result[1].t, added: result[1].added };
+            result.splice(0, 1);
+        }
+        k--;
+    }
+    return result.map(r => r.t);
 }
 
 // Abréviations courantes : leur point ne termine pas la phrase (M. Dupont, p. 12, cf. …)

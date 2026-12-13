@@ -183,16 +183,19 @@ body.dragging .drop-overlay { display: grid; }
     cursor: pointer;
 }
 .word {
-    display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline;
+    /* minmax(0, 1fr) : les colonnes gauche/droite restent égales même si un mot déborde,
+       donc la lettre de fixation reste exactement au centre. --fit réduit la taille d'un mot
+       trop large pour l'écran (calculé dans app.js) au lieu de couper ses lettres. */
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: baseline;
     width: 100%; white-space: pre;
     font-family: var(--font-read);
-    font-size: calc(clamp(2.1rem, 8.4vw, 4.4rem) * var(--font-scale));
+    font-size: calc(clamp(2.1rem, 8.4vw, 4.4rem) * var(--font-scale) * var(--fit, 1));
     font-weight: 500; letter-spacing: .01em; line-height: 1.2;
     font-variant-ligatures: none; font-kerning: normal;
     transform: translateY(-4vh);
 }
-.w-left { text-align: right; }
-.w-right { text-align: left; }
+.w-left { justify-self: end; text-align: right; }
+.w-right { justify-self: start; text-align: left; }
 .w-pivot { color: var(--accent); }
 .word.message { grid-template-columns: 1fr; text-align: center; font-size: calc(1.4rem * var(--font-scale)); color: var(--muted); white-space: normal; padding: 0 24px; }
 .word.message .w-left, .word.message .w-right { display: none; }
