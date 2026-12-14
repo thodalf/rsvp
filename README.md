@@ -68,9 +68,11 @@ officiel de Gutenberg.
   normales, marquées). La vitesse affichée reste la vitesse réelle : les autres mots compensent.
 - Démarrage en douceur après chaque pause, pause automatique si l'onglet est quitté.
 - **Écran maintenu allumé** pendant la lecture et 3 min après une pause (API Wake Lock, vérifiée
-  toutes les 5 s et redemandée si le système la retire, même sans prévenir ; vidéo noire quasi
-  invisible en plus sur Android et iPhone installé, gardée dans l’écran car Chrome suspend les vidéos
-  hors écran). L’état réel s’affiche dans Réglages › Lecture (« verrou d’écran actif », « refusé »…).
+  toutes les 5 s et redemandée si le système la retire, même sans prévenir). En plus sur Android et
+  iPhone installé, et seule solution quand Android refuse le verrou (NotAllowedError, mode économie
+  d’énergie) : une vidéo noire muette en boucle, avec piste son silencieuse, plein écran derrière le
+  contenu et quasi transparente — Chrome ne garde l’écran allumé que pour une vidéo visible et assez
+  grande. L’état réel s’affiche dans Réglages › Lecture ; un message prévient si rien ne tient.
 - **Reprise progressive** après une fin de phrase ou de paragraphe : les 3 mots suivants restent un
   peu plus longtemps (×1,25 → ×1,05 après une phrase, ×1,4 → ×1,1 après un paragraphe) pour que l’œil
   se recale. Le temps est compensé ailleurs : la vitesse affichée reste la vitesse réelle.

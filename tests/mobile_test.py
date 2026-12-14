@@ -84,6 +84,17 @@ try:
             return { playing: !v.paused, inside: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight }; }""")
         check(pg.evaluate('__wl.held') == 1 and r and r['playing'] and r['inside'], f'Android : verrou + vidéo dans l’écran {r}')
         ctx.close()
+        # Android refuse le verrou (NotAllowedError) : la vidéo plein écran prend le relais, cause affichée
+        pg = b.new_page(viewport={'width': 390, 'height': 800})
+        pg.add_init_script("Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { throw new DOMException('refus', 'NotAllowedError'); } } });")
+        open_text(pg, 'Un texte assez long pour lire quelques mots. ' * 40)
+        pg.keyboard.press('Space'); pg.wait_for_timeout(1500)
+        r = pg.evaluate("""() => { const v = document.querySelector('video'); const b = v.getBoundingClientRect();
+            return { playing: !v.paused, big: b.width >= innerWidth * 0.9 && b.height >= innerHeight * 0.9, audio: v.mozHasAudio || v.webkitAudioDecodedByteCount >= 0 }; }""")
+        st = pg.evaluate("document.getElementById('awakeStatus').textContent")
+        check(r['playing'] and r['big'], f'verrou refusé : vidéo plein écran en lecture {r}')
+        check('économie d’énergie' in st, f'cause affichée : {st}')
+        pg.close()
         # Ni verrou ni vidéo possibles : le lecteur est prévenu
         pg = b.new_page(viewport={'width': 390, 'height': 800})
         pg.add_init_script(NOAPI + " HTMLMediaElement.prototype.play = function () { return Promise.reject(new DOMException('x', 'NotAllowedError')); };")
