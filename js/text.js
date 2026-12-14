@@ -313,9 +313,10 @@ function endsSentence(token, next) {
 function weightOf(token, paragraphEnd, isPiece, sentenceEnd) {
     const core = token.replace(TRAILING_CLOSERS, '');
     let w = 1;
-    if (sentenceEnd) w = 2.2;
+    // Fin de phrase : nette pause (3× un mot), pour que l'œil « respire » entre deux phrases.
+    if (sentenceEnd) w = 3;
     else if (/[,;:—–!?…]$/.test(core)) w = 1.5;
-    if (paragraphEnd) w = Math.max(w, 2.8);
+    if (paragraphEnd) w = Math.max(w, 3.6);
     const letters = letterCount(token);
     if (letters > 7) w *= Math.min(1.6, 1 + (letters - 7) * 0.05);
     if (/\d/.test(token)) w *= 1.3;

@@ -304,6 +304,26 @@ await test('dialogues : qui parle (cas corrigés)', async () => {
     assert.equal(a1, a2);
     assert.deepEqual(who('Baker Street et Baker Street et Baker Street.\n\n“Go,” said Baker Street.', ['Go']), [null]);
 });
+await test('pause plus marquée en fin de phrase', () => {
+    const t = tokenize('Il marchait, lentement. Puis il partit\nEnsuite rien');
+    const w = word => t.weights[t.words.indexOf(word)];
+    assert.ok(w('lentement.') >= 3 && w('marchait,') < 2 && w('partit') > 3.59, `${w('marchait,')} ${w('lentement.')} ${w('partit')}`);
+});
+await test('dialogues : texte à la mise en forme abîmée', async () => {
+    const { buildSpeakers } = await import('../js/dialogue.js');
+    const colored = text => { const t = tokenize(text, 13); const r = buildSpeakers(t, text); return t.words.filter((_, i) => r.ids[i] >= 0).join(' '); };
+    const names = 'Edmond et Morrel et Danglars et Edmond et Morrel et Danglars.\n\n';
+    // Paragraphes fusionnés (PDF) : la narration après « … », dit Edmond. » n'est pas colorée
+    const merged = Array.from({ length: 6 }, (_, k) => `«Bonjour ${k}, dit Edmond. --Bonsoir, répondit Morrel.» Il partit vers le port et regarda longtemps la mer grise ${k}. Danglars réfléchit un instant sans rien dire ${k}.`).join(' ');
+    const c = colored(names + merged);
+    assert.ok(!/partit|réfléchit|regarda/.test(c), c.slice(0, 200));
+    assert.ok(/Bonjour/.test(c) && /Bonsoir/.test(c));
+    // Guillemets jamais refermés : seule la première phrase est colorée
+    const orphan = colored(names + '«Venez vite, dit Morrel. ' + 'La nuit tombait sur le port de Marseille et les navires dormaient. '.repeat(60));
+    assert.ok(!/nuit/.test(orphan), orphan.slice(0, 120));
+    // Citation courte dans la narration : pas une réplique
+    assert.equal(colored(names + 'Il parlait du «trésor» de la cathédrale depuis le matin.'), '');
+});
 await test('dialogues : une couleur par personnage, jamais la même entre deux interlocuteurs', async () => {
     const { assignColors } = await import('../js/dialogue.js');
     // 10 personnages, 8 couleurs : les 8 plus bavards ont chacun la leur
