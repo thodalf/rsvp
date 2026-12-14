@@ -67,8 +67,10 @@ officiel de Gutenberg.
 - Pauses de ponctuation : virgule ×1,5, **fin de phrase ×3**, fin de paragraphe ×3,6 (réglables : aucune,
   normales, marquées). La vitesse affichée reste la vitesse réelle : les autres mots compensent.
 - Démarrage en douceur après chaque pause, pause automatique si l'onglet est quitté.
-- **Écran maintenu allumé** pendant la lecture et 3 min après une pause (API Wake Lock, redemandée
-  si le système la retire ; vidéo noire invisible en secours, et toujours sur iPhone installé).
+- **Écran maintenu allumé** pendant la lecture et 3 min après une pause (API Wake Lock, vérifiée
+  toutes les 5 s et redemandée si le système la retire, même sans prévenir ; vidéo noire quasi
+  invisible en plus sur Android et iPhone installé, gardée dans l’écran car Chrome suspend les vidéos
+  hors écran). L’état réel s’affiche dans Réglages › Lecture (« verrou d’écran actif », « refusé »…).
 - **Reprise progressive** après une fin de phrase ou de paragraphe : les 3 mots suivants restent un
   peu plus longtemps (×1,25 → ×1,05 après une phrase, ×1,4 → ×1,1 après un paragraphe) pour que l’œil
   se recale. Le temps est compensé ailleurs : la vitesse affichée reste la vitesse réelle.
@@ -88,12 +90,18 @@ officiel de Gutenberg.
   (« dit-elle ») si le genre de chacun est connu, personne interpellée par son nom, puis alternance
   — seulement quand exactement deux personnes se parlent. Un même personnage garde une couleur :
   « Sherlock Holmes » = « Holmes », « Edmond » = « Dantès », « d’Athos » = « Athos » ; une description
-  (« le jeune homme ») prend la couleur du personnage quand plusieurs scènes l’établissent. Tirets
+  (« le jeune homme ») prend la couleur du personnage quand plusieurs scènes l’établissent, ou quand le
+  livre l’accole au nom (« le docteur Bormenthal » → « dit le docteur ») ; une interpellation (« Merci,
+  professeur ») compte double. « la voix », « le regard » ne sont jamais des personnages. Tirets
   « -- » des éditions Gutenberg reconnus. Calculé dans un Web Worker (0,1 à 0,7 s selon le livre).
   Texte à la mise en forme abîmée (PDF, ancien import : répliques collées dans de longs paragraphes,
   guillemets jamais refermés) : chaque réplique s’arrête à la fin de sa phrase et seules celles dont le
   livre nomme l’auteur sont colorées ; une citation courte (« le «trésor» ») reste de la narration.
+  Texte collé : une ligne = un paragraphe, sauf texte coupé à largeur fixe (Gutenberg, mails).
   Réglages : `node tests/dialogues_eval.mjs roman.txt` mesure chaque règle sur de vrais romans.
+  Sur un roman annoté à la main (98 répliques, deux extraits dont un jamais vu pendant les réglages) :
+  98 % des répliques colorées le sont correctement, la moitié des répliques sont colorées, aucune
+  ligne de narration colorée.
 - **Pause sur les noms propres** (aucune / légère / marquée) : un mot à majuscule hors début de
   phrase reste affiché plus longtemps.
 - **Accélération progressive** : +5 mots/min tous les 50 mots, jusqu'à +25 %, +50 % ou +100 %.

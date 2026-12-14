@@ -16,7 +16,8 @@ def check(cond, msg):
 WORDS = '« Wellingtonienne », anticonstitutionnellement Charles-François-Bienvenu électroencéphalographiquement MMMMMMMMMMMM'
 SPY = """window.__wl = {req:0, held:0};
 Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { __wl.req++; __wl.held++;
-  const t = new EventTarget(); t.release = async () => { __wl.held--; t.dispatchEvent(new Event('release')); }; return t; } } });"""
+  const t = new EventTarget(); t.released = false; __wl.last = t;
+  t.release = async () => { if (t.released) return; t.released = true; __wl.held--; t.dispatchEvent(new Event('release')); }; return t; } } });"""
 NOAPI = "Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined });"
 
 def open_text(pg, text, settings='{}'):
@@ -52,6 +53,11 @@ try:
         open_text(pg, 'Un texte assez long pour lire quelques mots. ' * 40)
         pg.keyboard.press('Space'); pg.wait_for_timeout(500)
         check(pg.evaluate('__wl.held') == 1, 'verrou d’écran pris pendant la lecture')
+        check('verrou d’écran actif' in pg.evaluate("document.getElementById('awakeStatus').textContent"), 'état affiché dans les réglages')
+        # Le système retire le verrou sans prévenir (aucun événement) : repris au contrôle suivant
+        pg.evaluate('__wl.last.released = true; __wl.held--')
+        pg.wait_for_timeout(5600)
+        check(pg.evaluate('__wl.held') == 1 and pg.evaluate('__wl.req') >= 2, 'verrou perdu sans prévenir : redemandé pendant la lecture')
         pg.keyboard.press('Space'); pg.wait_for_timeout(200)
         check(pg.evaluate('__wl.held') == 1, 'gardé juste après une pause')
         pg.click('#btnClose'); pg.wait_for_timeout(300)
@@ -67,6 +73,15 @@ try:
         pg.click('#btnClose'); pg.wait_for_timeout(300)
         check(pg.evaluate("document.querySelector('video').paused"), 'sans API : vidéo arrêtée en quittant')
         pg.close()
+        # Android : vidéo de secours en plus du verrou, placée dans l'écran (Chrome suspend les vidéos hors écran)
+        ctx = b.new_context(viewport={'width': 390, 'height': 800}, user_agent='Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36')
+        pg = ctx.new_page(); pg.add_init_script(SPY)
+        open_text(pg, 'Un texte assez long pour lire quelques mots. ' * 40)
+        pg.keyboard.press('Space'); pg.wait_for_timeout(500)
+        r = pg.evaluate("""() => { const v = document.querySelector('video'); if (!v) return null; const b = v.getBoundingClientRect();
+            return { playing: !v.paused, inside: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight }; }""")
+        check(pg.evaluate('__wl.held') == 1 and r and r['playing'] and r['inside'], f'Android : verrou + vidéo dans l’écran {r}')
+        ctx.close()
         print('Résumé avant un chapitre')
         pg = b.new_page(viewport={'width': 390, 'height': 800})
         para = ' '.join(f'Marius regardait Cosette dans le jardin. Le soir, Marius revint à Paris, numéro {k}.' for k in range(14))

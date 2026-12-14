@@ -56,6 +56,7 @@ let current = null;          // { book, text, tokens }
 let lastSavedAt = 0;
 let lastCloudAt = 0;
 const keepAwake = new KeepAwake();
+keepAwake.onChange = status => { const el = $('awakeStatus'); if (el) el.textContent = 'Écran allumé pendant la lecture : ' + status; };
 let awakeTimer = null;
 const AWAKE_AFTER_PAUSE = 3 * 60 * 1000;   // l'écran reste allumé 3 min après une pause
 const ambience = new Ambience();
