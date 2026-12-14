@@ -593,15 +593,43 @@ function hideRecap() {
 // Dialogues : qui parle ?
 // ---------------------------------------------------------------------------------------------
 
-/** Analyse des dialogues du livre, en tâche de fond juste après l'ouverture (quelques centaines de ms). */
+/**
+ * Analyse des dialogues du livre (qui parle), juste après l'ouverture. Elle tourne dans un Web
+ * Worker : sur un long roman elle prend une demi-seconde, de quoi figer l'écran d'un téléphone.
+ * Sans Worker (navigateur ancien), elle se fait quand le navigateur est inactif.
+ */
+let speakerWorker = null, speakerJob = 0;
 function scheduleSpeakers() {
     const book = current;
-    const run = () => {
-        if (current !== book || book.speakers || !settings.speaker) return;
-        try { book.speakers = buildSpeakers(book.tokens, book.text); } catch { book.speakers = { names: [], ids: new Int16Array(0) }; }
-        if (current === book) renderSpeaker(engine.index);
+    if (!book || book.speakers || !settings.speaker) return;
+    const job = ++speakerJob;
+    const done = res => {
+        if (current !== book || job !== speakerJob) return;
+        book.speakers = res;
+        renderSpeaker(engine.index);
     };
-    if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 1500 }); else setTimeout(run, 300);
+    const onMainThread = () => {
+        const run = () => {
+            if (current !== book || job !== speakerJob) return;
+            try { done(buildSpeakers(book.tokens, book.text)); } catch { done({ names: [], ids: new Int16Array(0), colors: [] }); }
+        };
+        if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 1500 }); else setTimeout(run, 300);
+    };
+    try {
+        if (!speakerWorker) {
+            speakerWorker = new Worker(new URL('./speakers-worker.js', import.meta.url), { type: 'module' });
+        }
+        speakerWorker.onmessage = e => {
+            if (e.data.id !== job) return;
+            if (e.data.error) onMainThread(); else done(e.data);
+        };
+        speakerWorker.onerror = () => { speakerWorker = null; onMainThread(); };
+        const { words, flags, offsets } = book.tokens;
+        speakerWorker.postMessage({ id: job, tokens: { words, flags, offsets }, text: book.text });
+    } catch {
+        speakerWorker = null;
+        onMainThread();
+    }
 }
 
 const SPEAKER_COLORS = 8;

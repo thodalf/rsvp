@@ -79,9 +79,16 @@ officiel de Gutenberg.
 - **Dialogues** : chaque personnage a sa couleur (pastel sur fond sombre, teinte plus soutenue sur
   fond clair pour rester lisible) ; la narration garde la couleur normale et la lettre rouge ne change
   pas. Les 8 personnages qui parlent le plus ont chacun la leur ; deux interlocuteurs n’ont jamais la
-  même. L’attribution vient des incises (« dit Marius », « said Mrs. Bennet ») ; sans incise,
-  alternance des deux interlocuteurs, et « dit-elle » désigne l’interlocutrice récente. En cas de
-  doute, couleur normale plutôt qu’une fausse.
+  même. Priorité à la justesse : une réplique dont l’auteur n’est pas sûr reste sans couleur.
+  Qui parle vient de l’incise (« dit Marius », « said Mrs. Bennet », « demanda vivement l’armateur ») ;
+  sinon, dans l’ordre : long discours sur plusieurs paragraphes, narration qui annonce la réplique
+  (« Mr. Darcy immediately said,— »), « dit Danglars à Caderousse » (Caderousse répond), pronom
+  (« dit-elle ») si le genre de chacun est connu, personne interpellée par son nom, puis alternance
+  — seulement quand exactement deux personnes se parlent. Un même personnage garde une couleur :
+  « Sherlock Holmes » = « Holmes », « Edmond » = « Dantès », « d’Athos » = « Athos » ; une description
+  (« le jeune homme ») prend la couleur du personnage quand plusieurs scènes l’établissent. Tirets
+  « -- » des éditions Gutenberg reconnus. Calculé dans un Web Worker (0,1 à 0,7 s selon le livre).
+  Réglages : `node tests/dialogues_eval.mjs roman.txt` mesure chaque règle sur de vrais romans.
 - **Pause sur les noms propres** (aucune / légère / marquée) : un mot à majuscule hors début de
   phrase reste affiché plus longtemps.
 - **Accélération progressive** : +5 mots/min tous les 50 mots, jusqu'à +25 %, +50 % ou +100 %.
@@ -143,6 +150,7 @@ js/pwa.js         installation, mises à jour, partage, ouverture de fichiers, h
 js/wakelock.js    écran maintenu allumé pendant la lecture (Wake Lock + vidéo de secours)
 js/recap.js       résumés avant chaque chapitre (passages, lieu, personnages, phrase-clé)
 js/dialogue.js    dialogues : qui parle, couleur de chaque personnage
+js/speakers-worker.js  même analyse, hors du fil d'affichage
 js/config.js      configuration Firebase (remplie par build.js)
 sw.js             service worker (hors ligne, partage, mises à jour)
 screens/          captures affichées lors de l'installation

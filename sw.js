@@ -11,7 +11,7 @@ const INBOX = 'share-inbox';
 const APP_SHELL = [
     './', './index.html', './manifest.json', './css/app.css',
     './js/app.js', './js/text.js', './js/extract.js', './js/sources.js', './js/store.js',
-    './js/engine.js', './js/cloud.js', './js/config.js', './js/mood.js', './js/ambience.js', './js/pwa.js', './js/wakelock.js', './js/recap.js', './js/dialogue.js',
+    './js/engine.js', './js/cloud.js', './js/config.js', './js/mood.js', './js/ambience.js', './js/pwa.js', './js/wakelock.js', './js/recap.js', './js/dialogue.js', './js/speakers-worker.js',
     './icons/favicon.svg', './icons/icon-32.png', './icons/icon-180.png', './icons/icon-192.png',
     './icons/icon-512.png', './icons/maskable-192.png', './icons/maskable-512.png'
 ];
