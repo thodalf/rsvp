@@ -8,6 +8,9 @@
 import { FLAG_SENTENCE_START, FLAG_PARAGRAPH_END, FLAG_PROPER_NOUN, indexAtOffset } from './text.js';
 
 const RAMP = [1.8, 1.5, 1.3, 1.15, 1.05];
+// Accélération progressive : un peu à chaque mot (+1 mot/min tous les 25 mots), sans paliers visibles.
+// À 300 mots/min, +10 % prend ~2 min 30 de lecture continue, +50 % ~12 min.
+export const AUTO_PER_WORD = 0.04;
 
 // Reprise progressive après un mot à longue pause (fin de phrase, fin de paragraphe) : les mots
 // suivants restent un peu plus longtemps, pour que l'œil se recale avant de repartir à pleine vitesse.
@@ -82,13 +85,14 @@ export class RsvpEngine {
     }
 
     /** Vitesse réellement appliquée (vitesse choisie + accélération acquise). */
-    get effectiveWpm() { return this.wpm + this.boost; }
+    /** Vitesse affichée (arrondie) ; le moteur utilise la valeur exacte. */
+    get effectiveWpm() { return Math.round(this.wpm + this.boost); }
 
     /** Durée de base (ms) d'un mot de poids 1, ajustée pour que la moyenne corresponde aux mots/min. */
     _unit() {
         const n = this.length;
         const mean = n ? this._cum[n] / n : 1;
-        return 60000 / this.effectiveWpm / (mean || 1);
+        return 60000 / (this.wpm + this.boost) / (mean || 1);
     }
 
     /** Changer la vitesse à la main remet l'accélération à zéro. */
@@ -114,6 +118,8 @@ export class RsvpEngine {
         if (!this.tokens || this.playing) return;
         if (this.index >= this.length - 1) this.index = 0;
         this.playing = true;
+        // Après une pause, on repart de la vitesse choisie : l'accélération recommence de zéro.
+        if (this.boost) { this.resetBoost(); this.onBoost(this.effectiveWpm); }
         this._ramp = this.rampUp ? 0 : RAMP.length;
         this.onState(true);
         this.onWord(this.index);
@@ -150,13 +156,12 @@ export class RsvpEngine {
             return;
         }
         this.index++;
-        if (this.autoSpeed && ++this._streak >= 50) {
-            // +5 mots/min tous les 50 mots, jusqu'au plafond (comme l'ancienne version)
-            this._streak = 0;
-            const ceiling = Math.round(this.wpm * this.autoSpeedMax);
+        if (this.autoSpeed) {
+            const ceiling = this.wpm * this.autoSpeedMax;
             if (this.wpm + this.boost < ceiling) {
-                this.boost = Math.min(this.boost + 5, ceiling - this.wpm);
-                this.onBoost(this.effectiveWpm);
+                const shown = this.effectiveWpm;
+                this.boost = Math.min(this.boost + AUTO_PER_WORD, ceiling - this.wpm);
+                if (this.effectiveWpm !== shown) this.onBoost(this.effectiveWpm);
             }
         }
         this.onWord(this.index);
