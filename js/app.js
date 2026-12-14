@@ -461,6 +461,7 @@ async function submitPaste(e) {
 // ---------------------------------------------------------------------------------------------
 
 async function openBook(id) {
+    const bar = $('updateBar'); if (bar) bar.hidden = true;
     let book = await store.getBook(id);
     if (!book) return;
     let text = book.hasText ? await store.getText(id) : null;

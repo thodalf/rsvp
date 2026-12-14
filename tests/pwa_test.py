@@ -92,6 +92,34 @@ with sync_playwright() as p:
     check(True, 'raccourci « Reprendre la lecture »')
     ctx.close()
 
+    print('Mise à jour')
+    sw = DIST / 'sw.js'; original = sw.read_text()
+    uctx = browser.new_context(viewport={'width': 390, 'height': 800}); cdn(uctx)
+    up = uctx.new_page(); up.on('pageerror', lambda e: errors.append(str(e)))
+    up.goto(URL); up.wait_for_function('navigator.serviceWorker.controller !== null', timeout=10000)
+    up.click('#btnPaste'); up.fill('#pText', 'Un livre à garder pendant la mise à jour. ' * 20); up.click('#pForm button[type=submit]')
+    up.wait_for_timeout(600); up.click('#btnClose'); up.wait_for_timeout(300)
+    up.click('#btnSettings'); up.wait_for_timeout(500)
+    check('Version installée : ' in up.text_content('#appVersion') and '…' not in up.text_content('#appVersion'), 'version affichée dans les réglages : ' + up.text_content('#appVersion'))
+    up.keyboard.press('Escape')
+    import re as _re
+    sw.write_text(_re.sub(r"const VERSION = '[^']*'", "const VERSION = '1999999999999'", original))
+    up.evaluate('navigator.serviceWorker.getRegistration().then(r => r.update())')
+    try:
+        up.wait_for_selector('#updateBar:not([hidden])', timeout=10000); shown = True
+    except Exception: shown = False
+    check(shown, 'barre « Nouvelle version disponible » affichée')
+    if shown:
+        up.click('#btnUpdateNow'); up.wait_for_load_state('load'); up.wait_for_timeout(1500)
+        check('maj=' not in up.url, 'adresse propre après la mise à jour')
+        check(up.locator('#updateBar').is_hidden(), 'barre masquée après la mise à jour')
+        up.click('#btnSettings'); up.wait_for_timeout(800)
+        check('1999999999999' not in up.text_content('#appVersion') and ('2033' in up.text_content('#appVersion')), 'nouvelle version chargée : ' + up.text_content('#appVersion'))
+        up.keyboard.press('Escape')
+        check(up.locator('.book, .card, [data-id]').count() >= 1, 'livres conservés')
+    sw.write_text(original)
+    uctx.close()
+
     print('Installation sur iPhone')
     iphone = p.devices['iPhone 13']
     ictx = browser.new_context(**{k: v for k, v in iphone.items() if k != 'default_browser_type'})
