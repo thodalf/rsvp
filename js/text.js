@@ -85,21 +85,51 @@ export function finalizeParagraphs(paragraphs) {
 /** Texte brut (.txt, Gutenberg…) → texte interne. */
 export function textFromPlain(raw) {
     let t = cleanChars(raw);
-    if (/\*\*\*\s*START OF (THE|THIS) PROJECT GUTENBERG/i.test(t)) t = stripGutenberg(t);
+    const gutenberg = /\*\*\*\s*START OF (THE|THIS) PROJECT GUTENBERG/i.test(t);
+    if (gutenberg) t = stripGutenberg(t);
 
     const lines = t.split('\n');
-    const blank = lines.filter(l => !l.trim()).length;
-    const nonBlank = lines.length - blank;
-    const avgLen = nonBlank ? lines.reduce((a, l) => a + l.trim().length, 0) / nonBlank : 0;
-
     let paragraphs;
-    if (nonBlank > 3 && blank / lines.length < 0.02 && avgLen > 100) {
-        // Une ligne = un paragraphe (texte non coupé à 70 colonnes)
+    if (!gutenberg && !isHardWrapped(lines)) {
+        // Une ligne = un paragraphe : texte copié d'une page web, d'un traitement de texte… Les
+        // répliques courtes (« — Oui. ») gardent leur propre ligne au lieu d'être collées au reste.
         paragraphs = lines;
     } else {
-        paragraphs = t.split(/\n[ ]*\n+/).map(block => joinLines(block.split('\n'), 'plain'));
+        // Texte coupé à largeur fixe (fichiers Gutenberg) : les lignes d'un même bloc sont recollées,
+        // mais une réplique qui commence une ligne après une fin de phrase ouvre un nouveau paragraphe.
+        paragraphs = [];
+        for (const block of t.split(/\n[ ]*\n+/)) {
+            let cur = [];
+            for (const line of block.split('\n')) {
+                const prev = cur.length ? cur[cur.length - 1].trim() : '';
+                if (prev && /^\s*(?:[—–―]|--(?!-)|[«“])/.test(line) && /[.!?…»”:]\s*$/u.test(prev)) {
+                    paragraphs.push(joinLines(cur, 'plain'));
+                    cur = [];
+                }
+                cur.push(line);
+            }
+            paragraphs.push(joinLines(cur, 'plain'));
+        }
     }
     return finalizeParagraphs(dropGutenbergPreamble(paragraphs));
+}
+
+/**
+ * Vrai si le texte est coupé à largeur fixe (≈ 60 à 80 caractères par ligne, comme les fichiers
+ * Gutenberg) : la plupart des lignes remplissent presque toute la largeur et aucune ne la dépasse
+ * nettement. Sinon chaque ligne est un paragraphe.
+ */
+export function isHardWrapped(lines) {
+    const lens = lines.map(l => l.trim().length).filter(n => n > 0).sort((x, y) => x - y);
+    if (lens.length < 8) return false;
+    const width = lens[Math.floor(lens.length * 0.95)];
+    if (width < 45 || width > 100) return false;
+    const full = lens.filter(n => n >= width * 0.7).length / lens.length;
+    const over = lens.filter(n => n > width + 15).length / lens.length;
+    // Coupé à largeur fixe, une ligne pleine finit rarement sur une fin de phrase ; un paragraphe par ligne, presque toujours
+    const longLines = lines.map(l => l.trim()).filter(l => l.length >= width * 0.7);
+    const ends = longLines.filter(l => /[.!?…»”:]$/.test(l)).length / Math.max(1, longLines.length);
+    return full >= 0.5 && over < 0.03 && ends < 0.6;
 }
 
 /** Supprime l'en-tête et la licence du Project Gutenberg. */

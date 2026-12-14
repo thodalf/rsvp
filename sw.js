@@ -3,7 +3,7 @@
 // - reçoit les fichiers et liens partagés depuis d'autres apps (cible de partage) ;
 // - les mises à jour sont installées en arrière-plan puis appliquées quand l'app le demande,
 //   pour ne jamais recharger la page au milieu d'une lecture.
-const VERSION = 'v2.3.0';
+const VERSION = 'v2.4.0';
 const SHELL = `shell-${VERSION}`;
 const RUNTIME = 'runtime-v2';
 const INBOX = 'share-inbox';

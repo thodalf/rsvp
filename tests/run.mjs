@@ -303,6 +303,24 @@ await test('dialogues : qui parle (cas corrigés)', async () => {
     const [a1, a2] = who(athos, ['Assez', 'Un,']);
     assert.equal(a1, a2);
     assert.deepEqual(who('Baker Street et Baker Street et Baker Street.\n\n“Go,” said Baker Street.', ['Go']), [null]);
+
+    // « Zina » finit comme un passé simple mais c'est un nom (majuscule) : jamais pris pour un verbe d'incise
+    const zina = 'Zina et Fiodor et Zina et Fiodor et Zina et Fiodor.\n\n— Bonsoir, dit Zina.\n\n— Le dîner, dit Fiodor.\n\n— Merci, Zina.\n\n— Voilà.';
+    assert.deepEqual(who(zina, ['dîner', 'Merci', 'Voilà']), ['Fiodor', 'Fiodor', 'Zina']);
+
+    // « le docteur Bormenthal » répété : « dit le docteur » désigne Bormenthal
+    const appo = Array(4).fill('Le docteur Bormenthal entra. Le docteur Bormenthal sourit. Philippe regardait.').join(' ')
+        + '\n\n— Asseyez-vous, dit Philippe.\n\n— Volontiers, dit le docteur.';
+    assert.deepEqual(who(appo, ['Volontiers']), ['Bormenthal']);
+});
+await test('collage : une ligne = un paragraphe, sauf texte coupé à largeur fixe', () => {
+    const pasted = Array.from({ length: 12 }, (_, k) => k % 2 ? `— Réplique ${k}.` : `Narration numéro ${k} assez longue pour ressembler à un vrai paragraphe de roman.`).join('\n');
+    assert.equal(textFromPlain(pasted).split('\n').filter(Boolean).length, 12);
+    const words = 'le soir tombait doucement sur la ville et les passants rentraient chez eux sans hâte'.split(' ');
+    let line = '', lines = [];
+    for (let k = 0; k < 160; k++) { const w = words[k % words.length]; if ((line + ' ' + w).length > 68) { lines.push(line); line = w; } else line = line ? line + ' ' + w : w; }
+    lines.push(line);
+    assert.equal(textFromPlain(lines.join('\n')).split('\n').filter(Boolean).length, 1);
 });
 await test('pause plus marquée en fin de phrase', () => {
     const t = tokenize('Il marchait, lentement. Puis il partit\nEnsuite rien');
