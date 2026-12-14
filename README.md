@@ -106,8 +106,10 @@ officiel de Gutenberg.
   ligne de narration colorée.
 - **Pause sur les noms propres** (aucune / légère / marquée) : un mot à majuscule hors début de
   phrase reste affiché plus longtemps.
-- **Accélération progressive** : +5 mots/min tous les 50 mots, jusqu'à +25 %, +50 % ou +100 %.
-  Changer la vitesse à la main repart de la nouvelle valeur.
+- **Accélération progressive** : très douce, un peu à chaque mot (+1 mot/min tous les 25 mots, soit
+  ~2 min 30 pour +10 % à 300 mots/min), jusqu'à +25 %, +50 % ou +100 %. Après chaque pause, la lecture
+  repart de la vitesse choisie, sans l'accélération accumulée. Changer la vitesse à la main repart
+  aussi de la nouvelle valeur.
 - **Musique d'ambiance** : générée en direct par l'appareil (aucun fichier, fonctionne hors ligne).
   Le livre est analysé à l'ouverture pour repérer l'ambiance de chaque passage (calme, tension,
   aventure, romance, mystère, mélancolie, épique, joyeux, sombre) ; la musique change en fondu.

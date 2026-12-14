@@ -181,19 +181,25 @@ await test('noms propres repérés hors début de phrase', () => {
     const proper = t.words.filter((w, i) => t.flags[i] & FLAG_PROPER_NOUN);
     assert.deepEqual(proper, ['Javert', 'Paris.', 'Cosette.']);
 });
-await test('accélération : +5 mots/min tous les 50 mots, plafonnée', async () => {
+await test('accélération : douce (+1 mot/min tous les 25 mots), plafonnée, remise à zéro après une pause', async () => {
     const { RsvpEngine } = await import('../js/engine.js');
     const e = new RsvpEngine({});
     e.autoSpeed = true; e.autoSpeedMax = 1.1; e.setWpm(300);
     e.load(tokenize(Array(2000).fill('mot').join(' ')));
     e.playing = true;
-    for (let k = 0; k < 120; k++) { e._tick(); clearTimeout(e._timer); }
+    const seen = [];
+    e.onBoost = v => seen.push(v);
+    for (let k = 0; k < 250; k++) { e._tick(); clearTimeout(e._timer); }
     assert.equal(e.effectiveWpm, 310);
+    assert.ok(seen.every((v, k) => k === 0 || v - seen[k - 1] === 1), 'monte d’un mot/min à la fois : ' + seen.join(','));
     for (let k = 0; k < 1000; k++) { e._tick(); clearTimeout(e._timer); }
     assert.equal(e.effectiveWpm, 330, 'plafond à +10 %');
-    e.setWpm(400);
-    assert.equal(e.effectiveWpm, 400, 'changer la vitesse remet à zéro');
     e.playing = false;
+    e.play(); clearTimeout(e._timer);
+    assert.equal(e.effectiveWpm, 300, 'reprise après une pause : vitesse d’avant l’accélération');
+    e.pause();
+    e.boost = 12; e.setWpm(400);
+    assert.equal(e.effectiveWpm, 400, 'changer la vitesse remet à zéro');
 });
 await test('pause sur les noms propres allonge leur durée sans changer la vitesse moyenne', async () => {
     const { RsvpEngine } = await import('../js/engine.js');
