@@ -29,6 +29,9 @@ export class KeepAwake {
         this.timer = null;
         this.error = '';
         this.onChange = null;
+        this.onProblem = null;      // appelé une fois si l'écran n'est pas protégé pendant la lecture
+        this.warned = false;
+        this.history = { obtained: 0, lost: 0 };
         const again = () => { if (this.wanted && document.visibilityState === 'visible') this._refresh(); };
         document.addEventListener('visibilitychange', again);
         window.addEventListener('focus', again);
@@ -48,22 +51,35 @@ export class KeepAwake {
         else if (this.error) parts.push('verrou d’écran refusé (' + this.error + ')');
         else parts.push('verrou d’écran en attente');
         if (this.video) parts.push(this._videoPlaying() ? 'vidéo de secours en lecture' : 'vidéo de secours bloquée');
+        const h = this.history;
+        if (h.obtained || h.lost) parts.push(`obtenu ${h.obtained} fois, retiré par le système ${h.lost} fois`);
         return parts.join(' · ');
     }
 
     /** À appeler pendant un geste de l'utilisateur (toucher, clic, touche) : nécessaire pour la vidéo. */
     enable() {
+        if (!this.wanted) this.history = { obtained: 0, lost: 0 };
         this.wanted = true;
         if (videoAlways || !hasApi()) this._startVideo();
         this._acquire();
         clearInterval(this.timer);
         this.timer = setInterval(() => this._refresh(), CHECK_EVERY);
+        clearTimeout(this.checkTimer);
+        this.checkTimer = setTimeout(() => this._checkProtected(), 2500);
         this._changed();
+    }
+
+    /** Quelques secondes après le début de la lecture : ni verrou ni vidéo → on prévient (une fois). */
+    _checkProtected() {
+        if (!this.wanted || this.warned || this.active || document.visibilityState !== 'visible') return;
+        this.warned = true;
+        if (this.onProblem) this.onProblem(this.status);
     }
 
     disable() {
         this.wanted = false;
         clearInterval(this.timer);
+        clearTimeout(this.checkTimer);
         this.timer = null;
         const s = this.sentinel;
         this.sentinel = null;
@@ -78,7 +94,7 @@ export class KeepAwake {
     /** Contrôle périodique : redemande le verrou perdu, relance la vidéo mise en pause par le système. */
     _refresh() {
         if (!this.wanted || document.visibilityState !== 'visible') return;
-        if (this.sentinel && this.sentinel.released) this.sentinel = null;
+        if (this.sentinel && this.sentinel.released) { this.sentinel = null; this.history.lost++; }
         if (!this.sentinel) this._acquire();
         if (this.video && this.video.paused) this._startVideo();
     }
@@ -91,8 +107,10 @@ export class KeepAwake {
             if (!this.wanted) { s.release().catch(() => {}); return; }   // pause entre-temps
             this.sentinel = s;
             this.error = '';
+            this.history.obtained++;
             s.addEventListener('release', () => {
                 if (this.sentinel === s) this.sentinel = null;
+                if (this.wanted) this.history.lost++;
                 if (this.wanted && document.visibilityState === 'visible') setTimeout(() => this._refresh(), 300);
                 this._changed();
             });
