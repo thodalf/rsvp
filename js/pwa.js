@@ -70,46 +70,88 @@ function setupInstall({ toast }) {
 // Service worker et mises à jour
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Vide tous les caches de l'app, désinscrit le service worker et recharge depuis le réseau :
+ * garantit la dernière version publiée. Les livres et la progression (IndexedDB, localStorage)
+ * ne sont pas touchés.
+ */
+export async function hardRefresh() {
+    try {
+        if ('serviceWorker' in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map(r => r.unregister()));
+        }
+        if (window.caches) {
+            const keys = await caches.keys();
+            await Promise.all(keys.filter(k => k !== 'share-inbox').map(k => caches.delete(k)));
+        }
+    } catch (e) { console.warn('Nettoyage incomplet :', e); }
+    const url = new URL(location.href);
+    url.searchParams.set('maj', Date.now());
+    location.replace(url.href);
+}
+
+/** Date de la version installée (le service worker la connaît), ou null. */
+function askVersion(worker) {
+    return new Promise(resolve => {
+        if (!worker) return resolve(null);
+        const ch = new MessageChannel();
+        const t = setTimeout(() => resolve(null), 1500);
+        ch.port1.onmessage = e => { clearTimeout(t); resolve(e.data); };
+        worker.postMessage('VERSION', [ch.port2]);
+    });
+}
+
+const formatVersion = v => {
+    const n = Number(v);
+    if (!n) return v || 'inconnue';
+    return new Date(n).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+
 function setupServiceWorker({ isReading }) {
+    // Après un nettoyage : retirer le paramètre ajouté pour contourner les caches
+    if (new URL(location.href).searchParams.has('maj')) {
+        const url = new URL(location.href);
+        url.searchParams.delete('maj');
+        history.replaceState(history.state, '', url.href);
+    }
+    const btnRefresh = $('btnHardRefresh');
+    if (btnRefresh) btnRefresh.addEventListener('click', () => { btnRefresh.disabled = true; btnRefresh.textContent = 'Mise à jour…'; hardRefresh(); });
+    const bar = $('updateBar');
+    if (bar) $('btnUpdateNow').addEventListener('click', () => { $('btnUpdateNow').disabled = true; hardRefresh(); });
+    if (bar) $('btnUpdateLater').addEventListener('click', () => { bar.hidden = true; });
+
     if (!('serviceWorker' in navigator)) return;
     const secure = location.protocol === 'https:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
     if (!secure) return;
 
-    const hadController = !!navigator.serviceWorker.controller;
-    let reloading = false;
-
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-        // Une nouvelle version vient de prendre la main : on recharge, sauf en pleine lecture.
-        if (!hadController || reloading) return;
-        if (isReading()) { window.__pendingReload = true; return; }
-        reloading = true;
-        location.reload();
-    });
+    let available = false;
+    const showUpdate = () => {
+        available = true;
+        if (bar && !isReading()) bar.hidden = false;
+        const v = $('appVersion');
+        if (v && !v.dataset.updated) { v.dataset.updated = '1'; v.textContent += ' — une nouvelle version est disponible'; }
+    };
+    window.addEventListener('rsvp:library', () => { if (available && bar) bar.hidden = false; });
 
     navigator.serviceWorker.register('sw.js').then(reg => {
-        const activate = worker => {
-            if (!worker) return;
-            const go = () => worker.postMessage('SKIP_WAITING');
-            if (isReading()) {
-                // Appliquée au retour à la bibliothèque, jamais pendant une lecture
-                window.__applyUpdate = go;
-            } else go();
-        };
-        if (reg.waiting && navigator.serviceWorker.controller) activate(reg.waiting);
+        navigator.serviceWorker.ready.then(r => askVersion(r.active)).then(v => {
+            const el = $('appVersion');
+            if (el && v) el.textContent = 'Version installée : ' + formatVersion(v) + (el.dataset.updated ? ' — une nouvelle version est disponible' : '');
+        });
+        if (reg.waiting && navigator.serviceWorker.controller) showUpdate();
         reg.addEventListener('updatefound', () => {
             const w = reg.installing;
             w && w.addEventListener('statechange', () => {
-                if (w.state === 'installed' && navigator.serviceWorker.controller) activate(w);
+                if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdate();
             });
         });
-        // Vérifie les mises à jour au retour sur l'app (utile une fois installée)
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+        // Vérifie les mises à jour au lancement, au retour sur l'app et toutes les 30 min
+        const check = () => reg.update().catch(() => {});
+        check();
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+        setInterval(check, 30 * 60 * 1000);
     }).catch(e => console.warn('Service worker non enregistré :', e));
-
-    window.addEventListener('rsvp:library', () => {
-        if (window.__applyUpdate) { const f = window.__applyUpdate; window.__applyUpdate = null; f(); }
-        else if (window.__pendingReload && !reloading) { reloading = true; location.reload(); }
-    });
 }
 
 // ---------------------------------------------------------------------------------------------

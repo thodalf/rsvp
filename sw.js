@@ -39,6 +39,7 @@ self.addEventListener('install', event => {
 
 self.addEventListener('message', event => {
     if (event.data === 'SKIP_WAITING') self.skipWaiting();
+    if (event.data === 'VERSION' && event.ports[0]) event.ports[0].postMessage(VERSION);
 });
 
 self.addEventListener('activate', event => {

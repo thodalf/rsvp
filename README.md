@@ -144,6 +144,10 @@ Icônes : `tests/make_icons.py` ; captures d'écran de la fiche d'installation :
 - Synchronisation facultative entre appareils via Firebase : voir [FIREBASE_SETUP.md](FIREBASE_SETUP.md).
   Les livres déjà dans le cloud sous l'ancien format (PDF) restent récupérables.
 - Fonctionne hors ligne une fois installé (PWA) pour les livres déjà importés.
+- **Mises à jour** : vérifiées au lancement, au retour sur l'app et toutes les 30 min. Une barre
+  « Nouvelle version disponible › Mettre à jour » vide les caches, désinscrit le service worker et
+  recharge depuis le réseau (livres, progression et réglages conservés). Réglages › Application :
+  date de la version installée et bouton « Vider le cache et charger la dernière version ».
 
 ## Structure
 

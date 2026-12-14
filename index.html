@@ -333,6 +333,12 @@
                 <p class="sheet-note" id="accountMsg" role="status"></p>
             </fieldset>
             <fieldset>
+                <legend>Application</legend>
+                <p class="sheet-note" id="appVersion">Version installée : …</p>
+                <button class="btn" type="button" id="btnHardRefresh">Vider le cache et charger la dernière version</button>
+                <p class="sheet-note">Vos livres, votre progression et vos réglages sont conservés.</p>
+            </fieldset>
+            <fieldset>
                 <legend>Raccourcis clavier</legend>
                 <dl class="keys">
                     <dt><kbd>Espace</kbd></dt><dd>Lire / pause</dd>
@@ -379,6 +385,11 @@
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <div class="update-bar" id="updateBar" role="status" hidden>
+        <span>Nouvelle version disponible</span>
+        <button class="btn primary" type="button" id="btnUpdateNow">Mettre à jour</button>
+        <button class="btn ghost" type="button" id="btnUpdateLater" aria-label="Plus tard">Plus tard</button>
+    </div>
 
     <script type="module" src="js/app.js"></script>
 </body>
