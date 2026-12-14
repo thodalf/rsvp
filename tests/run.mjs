@@ -260,6 +260,50 @@ await test('résumés : passages par chapitre et par changement de scène, jamai
     assert.equal(r.place, 'Paris');
     assert.ok(r.context.includes('Marius'), r.context);
 });
+await test('dialogues : qui parle (cas corrigés)', async () => {
+    const { buildSpeakers } = await import('../js/dialogue.js');
+    // Renvoie, pour chaque réplique repérée par un mot qu'elle contient, la personne attribuée
+    const who = (text, probes) => {
+        const t = tokenize(text, 13);
+        const { names, ids } = buildSpeakers(t, text);
+        return probes.map(p => {
+            const i = t.words.findIndex(w => w.includes(p));
+            assert.ok(i >= 0, 'mot introuvable : ' + p);
+            return ids[i] >= 0 ? names[ids[i]] : null;
+        });
+    };
+    const intro = n => Array.from({ length: n }, (_, k) => `Athos et Porthos et Aramis et Holmes et Wilson et Marius et Cosette ${k}.`).join(' ');
+
+    // Tirets doubles « -- » des éditions Gutenberg : reconnus, et l'alternance fonctionne
+    assert.deepEqual(who(intro(3) + '\n\n--Bonjour, dit Marius.\n\n--Bonsoir, répondit Cosette.\n\n--Encore?\n\n--Toujours.',
+        ['Bonjour', 'Bonsoir', 'Encore', 'Toujours']), ['Marius', 'Cosette', 'Marius', 'Cosette']);
+
+    // Mrs. Bennet et Mr. Bennet : deux personnes
+    const bennet = 'Mr. Bennet and Mrs. Bennet and Mr. Bennet and Mrs. Bennet sat.\n\n“Alpha,” said Mrs. Bennet.\n\n“Beta,” said Mr. Bennet.';
+    const [mrs, mr] = who(bennet, ['Alpha', 'Beta']);
+    assert.ok(mrs && mr && mrs !== mr, `${mrs} / ${mr}`);
+
+    // Trois personnes dans la scène : pas d'alternance devinée
+    assert.deepEqual(who(intro(3) + '\n\n— Un, dit Athos.\n\n— Deux, dit Porthos.\n\n— Trois, dit Aramis.\n\n— Quatre.',
+        ['Un,', 'Quatre']), ['Athos', null]);
+
+    // « Holmes sat up. “…,” said he. » : la narration du même paragraphe l'emporte sur le genre connu de Wilson
+    assert.deepEqual(who(intro(3) + '\n\n“Hello,” said Mr. Wilson.\n\n“Morning,” said Holmes.\n\n“Yes indeed,” said Mr. Wilson.\n\nHolmes sat up in his chair. “I thought as much,” said he.',
+        ['thought']), ['Holmes']);
+
+    // Une pensée (« se dit Milady ») ne compte pas comme un tour de parole
+    const milady = 'Milady et Felton et Milady et Felton et Milady et Felton.\n\n— Parlez, dit Felton.\n\n— Oui, dit Milady.\n\n«Enfin, il m’interroge», se dit Milady.\n\n— Le connaissez-vous?\n\n— Hélas!';
+    assert.deepEqual(who(milady, ['Enfin', 'connaissez', 'Hélas']), ['Milady', 'Felton', 'Milady']);
+
+    // Des guillemets restés ouverts ne colorent pas la narration qui suit
+    assert.deepEqual(who(intro(3) + '\n\n«Bonjour, dit Marius.\n\nLe soir tombait sur la ville et personne ne parlait.', ['tombait']), [null]);
+
+    // Un lieu n'est jamais un personnage ; « d’Athos » = « Athos »
+    const athos = 'Athos et Athos et Athos et Athos.\n\nLe rouge monta à la figure d’Athos, qui dit:\n\n«Assez.»\n\n— Un, dit Athos.';
+    const [a1, a2] = who(athos, ['Assez', 'Un,']);
+    assert.equal(a1, a2);
+    assert.deepEqual(who('Baker Street et Baker Street et Baker Street.\n\n“Go,” said Baker Street.', ['Go']), [null]);
+});
 await test('dialogues : une couleur par personnage, jamais la même entre deux interlocuteurs', async () => {
     const { assignColors } = await import('../js/dialogue.js');
     // 10 personnages, 8 couleurs : les 8 plus bavards ont chacun la leur

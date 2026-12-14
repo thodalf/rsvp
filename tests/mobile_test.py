@@ -121,6 +121,7 @@ try:
         check(seen.get('dit')[0] == narration, 'incise « dit Marius » : couleur normale')
         check(seen.get('« Bonjour,')[1] == seen.get('Ils')[1], 'la lettre rouge ne change pas')
         check(pg.evaluate("!document.getElementById('speaker')"), 'plus de nom affiché')
+        check(pg.evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('speakers-worker.js'))"), 'analyse des dialogues dans un Web Worker')
         pg.close()
         b.close()
     check(not errors, f'aucune erreur JavaScript {errors}')

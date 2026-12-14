@@ -12,6 +12,9 @@
 
 import { FLAG_SENTENCE_START, FLAG_PARAGRAPH_END, FLAG_PROPER_NOUN } from './text.js';
 
+// Tiret de dialogue : « — », « – », ou « -- » (éditions Gutenberg en texte brut)
+const DIALOGUE_DASH = /^(?:[—–―]|--(?!-))/;
+
 const MIN_SEGMENT = 150;     // pas de résumé pour un bout de chapitre de quelques lignes
 
 // Sans chapitre (ou dans un très long chapitre), un passage se termine à une coupure naturelle du
@@ -132,7 +135,7 @@ function paragraphs(tokens) {
         let b = a;
         while (b < words.length && !(flags[b] & FLAG_PARAGRAPH_END)) b++;
         b = Math.min(words.length, b + 1);
-        let hasQuote = quote || /^[—–―]/.test(words[a]);
+        let hasQuote = quote || DIALOGUE_DASH.test(words[a]);
         for (let i = a; i < b; i++) {
             const w = words[i];
             if (/[«“]/.test(w)) { quote = true; hasQuote = true; }
