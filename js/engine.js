@@ -11,8 +11,8 @@ const RAMP = [1.8, 1.5, 1.3, 1.15, 1.05];
 
 // Reprise progressive après un mot à longue pause (fin de phrase, fin de paragraphe) : les mots
 // suivants restent un peu plus longtemps, pour que l'œil se recale avant de repartir à pleine vitesse.
-// Seuils en "poids" de pause (1 = mot normal, 2.2 = fin de phrase, 2.8 = fin de paragraphe).
-const SETTLE_LONG = 2.6, SETTLE_MEDIUM = 2;
+// Seuils en "poids" de pause (1 = mot normal, 3 = fin de phrase, 3.6 = fin de paragraphe).
+const SETTLE_LONG = 3.3, SETTLE_MEDIUM = 2;
 const SETTLE_AFTER_LONG = [1.4, 1.22, 1.1];     // après une fin de paragraphe
 const SETTLE_AFTER_MEDIUM = [1.25, 1.12, 1.05]; // après une fin de phrase
 

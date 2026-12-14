@@ -241,32 +241,89 @@ function attribute(tokens, { sw, known, alias }, audit, speakers) {
         return { who, strong };
     };
 
+    // --- Mise en forme abîmée (PDF, ancien import) -------------------------------------------------
+    // Sans retours à la ligne entre les répliques, on ne sait plus où une réplique s'arrête ni qui
+    // répond à qui. Un paragraphe long qui contient plusieurs répliques est « fusionné » : on y coupe
+    // chaque réplique à la fin de sa phrase, et seules les répliques dont le livre nomme l'auteur sont
+    // colorées. Si beaucoup de paragraphes sont fusionnés, le livre entier passe dans ce mode prudent.
+    const sentenceEndAt = i => /[.!?…]["»”]?\s*$/u.test(sw[i].w.replace(/\u00A0/g, ' ')) && !TITLES.has(titleOf(sw[i].w)) &&
+        (i + 1 >= sw.length || /^[«“"—–―-]|^\p{Lu}/u.test(sw[i + 1].w));
+    const mergedPara = new Uint8Array(sw.length);   // 1 pour chaque mot d'un paragraphe fusionné
+    let dialogueParas = 0, mergedParas = 0;
+    for (let a = 0; a < sw.length;) {
+        let b = a;
+        while (b < sw.length && !sw[b].paraEnd) b++;
+        b = Math.min(sw.length, b + 1);
+        let markers = DIALOGUE_DASH.test(sw[a].w) ? 1 : 0;
+        for (let i = a; i < b; i++) {
+            if (/[«“]/.test(sw[i].w)) markers++;
+            else if (i > a && DIALOGUE_DASH.test(sw[i].w) && sentenceEndAt(i - 1)) markers++;
+        }
+        if (markers) {
+            dialogueParas++;
+            if (b - a > 150 && markers >= 3) { mergedParas++; mergedPara.fill(1, a, b); }
+        }
+        a = b;
+    }
+    const strictBook = dialogueParas >= 10 && mergedParas / dialogueParas > 0.15;
+    // Guillemets jamais refermés (dans les 400 mots) : la réplique s'arrête à la fin de sa phrase.
+    // Citation courte au milieu d'une phrase (« le «trésor» de la cathédrale », « appelé “le Roi” ») :
+    // ce n'est pas une réplique.
+    const quotation = new Uint8Array(sw.length);
+    const orphanOpen = new Uint8Array(sw.length);
+    for (let i = 0, lastOpen = -1; i < sw.length; i++) {
+        const w = sw[i].w;
+        if (/[»”]/.test(w) && !(/[«“]/.test(w) && w.lastIndexOf('«') > w.lastIndexOf('»'))) lastOpen = -1;
+        if (/[«“]/.test(w) && !/[»”]/.test(w.slice(Math.max(w.lastIndexOf('«'), w.lastIndexOf('“'))))) {
+            let j = i + 1;
+            const closesHere = /[»”]/.test(w.slice(1));
+            while (!closesHere && j < sw.length && j - i < 400 && !/[»”]/.test(sw[j].w)) j++;
+            if (!closesHere && (j >= sw.length || j - i >= 400)) orphanOpen[i] = 1;
+            const prevw = i > 0 && !sw[i - 1].paraEnd ? sw[i - 1].w.replace(/\u00A0/g, ' ') : '';
+            const midSentence = prevw && !/[:,;.!?…—–\-]\s*$/u.test(prevw) && !/^[—–―]/.test(prevw);
+            const length = closesHere ? 1 : j - i + 1;
+            if (midSentence && length <= 6 && !/[.!?…]\s*[»”]/u.test(sw[Math.min(j, sw.length - 1)].w)) quotation.fill(1, i, Math.min(sw.length, i + length));
+        }
+    }
+
     for (let a = 0; a < sw.length;) {
         // Un « tour de parole » : le paragraphe, ou moins si un tiret de dialogue suit une fin de
         // phrase au milieu du paragraphe (« — Bonjour. — Bonjour. » collés dans le même paragraphe).
+        // Dans un paragraphe fusionné, des guillemets ouverts après une fin de phrase commencent aussi
+        // un nouveau tour.
+        const merged = mergedPara[a] === 1;
         let b = a;
         while (b < sw.length && !sw[b].paraEnd) {
             if (b + 1 < sw.length && DIALOGUE_DASH.test(sw[b + 1].w) && /[.!?…»”]\s*$/u.test(sw[b].w.replace(/\u00A0/g, ' '))) break;
+            if (merged && b + 1 < sw.length && /^[«“]/.test(sw[b + 1].w) && !inQuote && sentenceEndAt(b)) break;
             b++;
         }
         b = Math.min(sw.length, b + 1);
+        const strict = strictBook || merged;
 
         // 1. Répliques du tour de parole
         // Un paragraphe qui ne commence ni par des guillemets ni par un tiret n'est pas la suite d'une
         // réplique : des guillemets restés ouverts (oubli, préface…) ne contaminent pas la suite.
-        if (inQuote && (a === 0 || sw[a - 1].paraEnd) && !/^[«“"]/u.test(sw[a].w) && !DIALOGUE_DASH.test(sw[a].w)) inQuote = false;
+        if (inQuote && (a === 0 || sw[a - 1].paraEnd || strict && merged) && !/^[«“"]/u.test(sw[a].w) && !DIALOGUE_DASH.test(sw[a].w)) inQuote = false;
         const continued = inQuote;               // guillemets restés ouverts depuis le paragraphe précédent
         // Long discours sur plusieurs paragraphes : chacun rouvre « sans que le précédent l'ait fermé.
         const reopened = continued && /^[«“]/.test(sw[a].w) && !/^[«“]\s*(?:[—–―]|--)/u.test(sw[a].w);
         const speech = new Uint8Array(b - a);
         const dash = DIALOGUE_DASH.test(sw[a].w);
         let any = false;
+        // Réplique à tiret dans un paragraphe fusionné, ou guillemets jamais refermés : on ne sait pas
+        // où la réplique finit ; elle s'arrête à la fin de sa première phrase (incise comprise).
+        let dashOn = dash, untilSentenceEnd = (dash || inQuote) && strict && merged;
         for (let i = a; i < b; i++) {
             const w = sw[i].w;
             const opens = /[«“]/.test(w), closes = /[»”]/.test(w);
-            if (opens) inQuote = true;
-            if (inQuote || dash) { speech[i - a] = 1; any = true; }
-            if (closes && (!opens || w.lastIndexOf('»') > w.lastIndexOf('«') || w.lastIndexOf('”') > w.lastIndexOf('“'))) inQuote = false;
+            if (quotation[i]) continue;          // citation dans la narration
+            if (opens) { inQuote = true; if (orphanOpen[i] || strict && merged) untilSentenceEnd = true; }
+            if (inQuote || dashOn) { speech[i - a] = 1; any = true; }
+            // « --J'y vais», dit Edmond. Il embrassa son père » : le guillemet fermant termine la réplique,
+            // même commencée par un tiret ; la suite est de la narration.
+            if (closes && (!opens || w.lastIndexOf('»') > w.lastIndexOf('«') || w.lastIndexOf('”') > w.lastIndexOf('“'))) { inQuote = false; dashOn = false; untilSentenceEnd = false; }
+            if (untilSentenceEnd && (inQuote || dashOn) && sentenceEndAt(i)) { inQuote = false; dashOn = false; untilSentenceEnd = false; }
         }
         if (!any) {
             // Longue narration, ou encart (« [Illustration: … ] ») : la scène est finie.
@@ -446,7 +503,7 @@ function attribute(tokens, { sw, known, alias }, audit, speakers) {
             const [guess, rule] = infer();
             audit.push({ at: sw[a].t0, truth: speaker, guess, rule });
         }
-        if (!speaker) {
+        if (!speaker && !strict) {
             let rule;
             [speaker, rule] = infer();
             if (audit && speaker) (audit.inferred ||= []).push({ at: sw[a].t0, guess: speaker, rule });

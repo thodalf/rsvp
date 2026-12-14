@@ -64,6 +64,8 @@ officiel de Gutenberg.
   et temps restant.
 - Pauses naturelles sur la ponctuation et les fins de paragraphe ; la vitesse affichée reste la
   vitesse réelle (la durée de base est compensée).
+- Pauses de ponctuation : virgule ×1,5, **fin de phrase ×3**, fin de paragraphe ×3,6 (réglables : aucune,
+  normales, marquées). La vitesse affichée reste la vitesse réelle : les autres mots compensent.
 - Démarrage en douceur après chaque pause, pause automatique si l'onglet est quitté.
 - **Écran maintenu allumé** pendant la lecture et 3 min après une pause (API Wake Lock, redemandée
   si le système la retire ; vidéo noire invisible en secours, et toujours sur iPhone installé).
@@ -88,6 +90,9 @@ officiel de Gutenberg.
   « Sherlock Holmes » = « Holmes », « Edmond » = « Dantès », « d’Athos » = « Athos » ; une description
   (« le jeune homme ») prend la couleur du personnage quand plusieurs scènes l’établissent. Tirets
   « -- » des éditions Gutenberg reconnus. Calculé dans un Web Worker (0,1 à 0,7 s selon le livre).
+  Texte à la mise en forme abîmée (PDF, ancien import : répliques collées dans de longs paragraphes,
+  guillemets jamais refermés) : chaque réplique s’arrête à la fin de sa phrase et seules celles dont le
+  livre nomme l’auteur sont colorées ; une citation courte (« le «trésor» ») reste de la narration.
   Réglages : `node tests/dialogues_eval.mjs roman.txt` mesure chaque règle sur de vrais romans.
 - **Pause sur les noms propres** (aucune / légère / marquée) : un mot à majuscule hors début de
   phrase reste affiché plus longtemps.
