@@ -47,6 +47,27 @@ try:
             check(not bad, f'{width} px, très grande police : aucun mot coupé, lettre rouge au centre {bad}')
             pg.close()
 
+        print('Notes et collage mis en forme')
+        pg = b.new_page(viewport={'width': 390, 'height': 800})
+        open_text(pg, 'Il habitait l’étage noble1 de la maison grise. ' * 1 + 'Le soir tombait sur la ville. ' * 10 + '\n(1) Premier étage.\nII\nLa nuit vint.')
+        pg.click('#btnClose'); pg.wait_for_timeout(300)
+        # Collage réel : le presse-papiers fournit la version mise en forme
+        pg.click('#btnPaste')
+        pg.evaluate("""() => { const dt = new DataTransfer();
+            const html = '<p>Il entra dans la salle<sup>1</sup> et salua.</p><p>Personne ne répondit, car tous regardaient la neige tomber sur la ville endormie.</p><p>— Bonjour.</p><p>— Entrez donc.</p><p>1. Une salle basse.</p>';
+            dt.setData('text/html', html); dt.setData('text/plain', 'x');
+            const el = document.getElementById('pText'); el.focus();
+            el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
+            el.value = 'Il entra dans la salle1 et salua. Personne ne répondit, car tous regardaient la neige tomber sur la ville endormie. — Bonjour. — Entrez donc. 1. Une salle basse.'; }""")
+        pg.wait_for_timeout(100); pg.click('#pForm button[type=submit]'); pg.wait_for_timeout(500)
+        txt = pg.evaluate("""() => new Promise(r => { const q = indexedDB.databases().then(async l => { const out = [];
+            for (const d of l) await new Promise(ok => { const o = indexedDB.open(d.name); o.onsuccess = () => { const db = o.result; let n = db.objectStoreNames.length; if (!n) ok();
+                for (const s of db.objectStoreNames) { const g = db.transaction(s).objectStore(s).getAll(); g.onsuccess = () => { for (const x of g.result) if (x && x.text) out.push(x.text); if (!--n) ok(); }; } }; });
+            r(out); }); })""")
+        check(any(t == 'Il entra dans la salle et salua.\nPersonne ne répondit, car tous regardaient la neige tomber sur la ville endormie.\n— Bonjour.\n— Entrez donc.' for t in txt), f'collage : paragraphes d’origine gardés, note retirée {txt[-1:]}')
+        check(any('noble de la' in t and 'Premier' not in t for t in txt), 'texte brut : note et appel retirés')
+        pg.close()
+
         print('Écran allumé')
         pg = b.new_page(viewport={'width': 390, 'height': 800})
         pg.add_init_script(SPY)

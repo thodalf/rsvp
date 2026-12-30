@@ -2,6 +2,7 @@
 // Chaque fonction renvoie { text, title, author } avec `text` au format interne (cf. text.js).
 
 import { cleanChars, finalizeParagraphs, joinLines, textFromPlain } from './text.js';
+import { CALL_OPEN, CALL_CLOSE, dropCalls, isNotesHeading } from './structure.js';
 
 const PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -157,6 +158,18 @@ export function pdfItemsToLines(items) {
 
         if (!it.str.length) { if (it.hasEOL) breakNext = true; continue; }
 
+        // Appel de note : petit chiffre en exposant, collé à la fin d'un mot (« l'étage noble² »).
+        // Pas après un chiffre, une lettre seule ou une unité (« 10³ », « x² », « 12 km² »).
+        if (cur && !breakNext && /^\s*\d{1,3}\s*$/.test(it.str) && h <= cur.h * 0.78 && y > cur.y - 1 && y - cur.y < cur.h * 0.8 &&
+            x > cur.xEnd - cur.h * 0.3 && x - cur.xEnd < cur.h * 0.5 &&
+            /[\p{L}.!?…,;:»”)]\s*$/u.test(cur.text) && !/(?:^|[\s(\d])(?:\p{L}|[kcdmh]m)$/u.test(cur.text)) {
+            cur.text = cur.text.trimEnd() + CALL_OPEN + it.str.trim() + CALL_CLOSE;
+            cur.xEnd = x + w;
+            cur.last = it.str;
+            breakNext = !!it.hasEOL;
+            continue;
+        }
+
         const newLine = !cur || breakNext ||
             Math.abs(y - cur.y) > Math.max(1.5, Math.min(h, cur.h) * 0.5) ||
             x < cur.xEnd - Math.max(cur.h, h) * 4;     // retour très à gauche = nouvelle ligne/colonne
@@ -197,6 +210,35 @@ function median(arr) {
 const lineKey = t => t.toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
 const PAGE_NUMBER = /^[-–—\s]*(page|p\.)?\s*([#]|[ivxlcdm]+)(\s*(\/|sur|of|de)\s*#)?[-–—\s]*$/i;
 
+/**
+ * Notes de bas de page (ou de fin de chapitre), reconnues à leur mise en page : lignes en plus petits
+ * caractères que le texte, dont la première porte un numéro, « (1) … », ou « 1 … » si l'exposant 1 a été
+ * vu dans le texte. Une note peut se poursuivre en haut de la page suivante.
+ */
+function dropPdfNotes(pages) {
+    const sizes = new Map();
+    for (const lines of pages) for (const l of lines) {
+        const k = Math.round((l.h || 0) * 2) / 2;
+        sizes.set(k, (sizes.get(k) || 0) + l.text.length);
+    }
+    const body = [...sizes].sort((x, y) => y[1] - x[1])[0]?.[0] || 0;
+    if (!body) return pages;
+    const small = l => l.h > 0 && l.h <= body * 0.93;
+    const called = new Set();
+    let inNote = false;
+    return pages.map(lines => lines.filter((l, i) => {
+        if (!small(l)) {
+            // En-tête ou numéro de page entre deux morceaux d'une même note : on n'interrompt rien
+            if (l.text.length > 6) inNote = false;
+            for (const m of l.text.matchAll(/\uE000(\d+)\uE001/g)) called.add(m[1]);
+            return true;
+        }
+        const m = /^\s*(?:\((\d{1,3})\)|\[(\d{1,3})\]|\uE000?(\d{1,3})\uE001?[\s.)–-]*(?=[\p{Lu}«“"(])|(\d{1,3})\s*[.)–-]?\s*(?=[\p{Lu}«“"(])|(\*{1,3}|[†‡])\s*(?=\p{L}|«))/u.exec(l.text);
+        if (m && (m[1] || m[2] || m[5] || called.has(m[3] || m[4]))) inNote = true;
+        return !inNote;
+    }));
+}
+
 /** Pages de lignes → texte interne (en-têtes/pieds supprimés, paragraphes reconstitués). */
 export function assemblePdfPages(pages) {
     // 1. En-têtes et pieds de page répétés + numéros de page
@@ -210,13 +252,13 @@ export function assemblePdfPages(pages) {
         }
     }
     const threshold = Math.max(3, Math.ceil(pages.length * 0.3));
-    const cleanPages = pages.map(lines => lines.filter((l, i) => {
+    const cleanPages = dropPdfNotes(pages.map(lines => lines.filter((l, i) => {
         const atEdge = i < 2 || i >= lines.length - 2;
         if (!atEdge) return true;
         const k = lineKey(l.text);
         if (PAGE_NUMBER.test(k)) return false;
         return !(pages.length >= 3 && (counts.get(k) || 0) >= threshold);
-    }));
+    })));
 
     // 2. Statistiques de mise en page
     const gaps = [], widths = [], lefts = [];
@@ -238,7 +280,7 @@ export function assemblePdfPages(pages) {
     const paragraphs = [];
     let buf = [];
     const flush = () => { if (buf.length) paragraphs.push(joinLines(buf, 'pdf')); buf = []; };
-    const endsSentence = t => /[.!?…:»”"]$/.test(t);
+    const endsSentence = t => /[.!?…:»”"]$/.test(dropCalls(t).trimEnd());
 
     let prev = null;
     for (const lines of cleanPages) {
@@ -249,7 +291,7 @@ export function assemblePdfPages(pages) {
                 const gap = samePage ? prev.y - l.y : 0;
                 const prevShort = (prev.xEnd - prev.x) < medWidth * 0.8;
                 const indented = l.x > medLeft + l.h * 0.8;
-                const dialog = /^[—–-]\s/.test(l.text) || /^«/.test(l.text);
+                const dialog = /^(?:[—–]|-\s)/.test(l.text) || /^[«“]/.test(l.text);
                 let br = false;
                 if (samePage && gap > medGap * 1.6) br = true;
                 else if (samePage && gap < 0 && endsSentence(prev.text)) br = true;   // changement de colonne
@@ -279,16 +321,66 @@ function shouldSkip(el) {
     const tag = el.localName;
     if (SKIP.has(tag)) return true;
     const type = (el.getAttribute('epub:type') || el.getAttribute('role') || '').toLowerCase();
-    if (/noteref|footnote|endnote|pagebreak|doc-noteref|doc-pagebreak|doc-footnote|doc-endnotes/.test(type)) return true;
+    if (/noteref|footnote|endnote|rearnote|pagebreak|doc-pagebreak/.test(type)) return true;
     const cls = (el.getAttribute('class') || '').toLowerCase();
     if (/\b(pagenum|page-?num|footnote-?ref|noteref|calibre_pb|sr-only|visually-hidden)\b/.test(cls)) return true;
     if (el.getAttribute('aria-hidden') === 'true' || el.hasAttribute('hidden')) return true;
-    if (tag === 'sup' && /^[\s\[\(]*[\d*†‡]+[\s\]\)]*$/.test(el.textContent || '')) return true;
     return false;
 }
 
-/** Texte d'un élément DOM, avec un paragraphe par bloc. */
-export function domToParagraphs(root) {
+const NOTE_CALL = /^[\s[(]*(?:\d{1,3}|[*†‡]{1,3}|[a-z]|note\s*\d{1,3})[\s\])]*$/i;
+const NOTE_BLOCK = new Set(['p', 'li', 'div', 'aside', 'dd', 'td', 'section', 'blockquote']);
+
+/**
+ * Appels de note (« ¹ », « [12] » en lien) d'un document, et cibles de ces liens. Un lien numéroté
+ * n'est un appel que s'il est en exposant, ou posé dans une phrase : pas dans un sommaire.
+ * Renvoie { calls : éléments à ne pas lire, targets : « fichier#ancre » des notes }.
+ */
+function findNoteCalls(root, path = '') {
+    const calls = new Set(), targets = new Set();
+    for (const a of Array.from(root.getElementsByTagName('a'))) {
+        const href = a.getAttribute('href') || '';
+        const hash = href.indexOf('#');
+        if (hash < 0 || !NOTE_CALL.test(a.textContent || '')) continue;
+        const parent = a.parentElement;
+        const sup = !!(parent && parent.localName === 'sup') || !!Array.from(a.getElementsByTagName('sup')).length;
+        let block = parent;
+        while (block && !BLOCK.has(block.localName)) block = block.parentElement;
+        const around = block ? (block.textContent || '').trim() : '';
+        const atStart = around.startsWith((a.textContent || '').trim());       // « ¹ Texte de la note » : le lien de retour
+        if (atStart || !(sup || around.length > 40)) continue;
+        calls.add(a);
+        const file = href.slice(0, hash).split('/').pop();
+        try { targets.add((file || path) + '#' + decodeURIComponent(href.slice(hash + 1))); } catch { /* ancre illisible */ }
+    }
+    return { calls, targets };
+}
+
+/** Blocs qui contiennent les notes visées par les appels. Jamais un chapitre : ni titre, ni long passage. */
+function findNoteBlocks(root, targets, path = '') {
+    const blocks = new Set();
+    if (!targets.size) return blocks;
+    for (const el of root.querySelectorAll('[id], a[name]')) {
+        const id = el.getAttribute('id') || (el.localName === 'a' && el.getAttribute('name'));
+        if (!id || !targets.has(path + '#' + id)) continue;
+        let b = el;
+        while (b && b !== root && !NOTE_BLOCK.has(b.localName)) b = b.parentElement;
+        if (!b || b === root) continue;
+        if (b.querySelector('h1, h2, h3, h4, h5, h6')) continue;
+        if ((b.textContent || '').length < 3000) blocks.add(b);
+    }
+    return blocks;
+}
+
+/** Texte d'un élément DOM, avec un paragraphe par bloc. `skip` : éléments à ne pas lire (notes). */
+export function domToParagraphs(root, skip = null) {
+    let hadNotes = false;
+    if (!skip) {
+        const { calls, targets } = findNoteCalls(root);
+        const blocks = findNoteBlocks(root, targets);
+        hadNotes = blocks.size > 0;
+        skip = new Set([...calls, ...blocks]);
+    }
     const paragraphs = [];
     let buf = '';
     const flush = () => { if (buf.trim()) paragraphs.push(buf); buf = ''; };
@@ -297,8 +389,13 @@ export function domToParagraphs(root) {
         for (let n = node.firstChild; n; n = n.nextSibling) {
             if (n.nodeType === 3) { buf += n.nodeValue.replace(/\s+/g, ' '); continue; }
             if (n.nodeType !== 1) continue;
-            if (shouldSkip(n)) continue;
+            if (skip.has(n) || shouldSkip(n)) continue;
             const tag = n.localName;
+            // Chiffre en exposant : un appel de note, marqué pour retrouver sa note plus bas (cf. structure.js)
+            if (tag === 'sup') {
+                const m = /^[\s[(]*(?:(\d{1,3})|[*†‡]+)[\s\])]*$/.exec(n.textContent || '');
+                if (m) { if (m[1]) buf += CALL_OPEN + m[1] + CALL_CLOSE; continue; }
+            }
             if (tag === 'img') { const alt = n.getAttribute('alt'); if (alt && alt.length > 30) buf += ' ' + alt + ' '; continue; }
             const block = BLOCK.has(tag);
             if (block) flush();
@@ -308,7 +405,8 @@ export function domToParagraphs(root) {
     };
     walk(root);
     flush();
-    return paragraphs.map(p => cleanChars(p).replace(/\s+/g, ' ').trim());
+    const out = paragraphs.map(p => cleanChars(p).replace(/\s+/g, ' ').trim());
+    return hadNotes ? out.filter(p => !isNotesHeading(p)) : out;
 }
 
 function parseHtml(str) {
@@ -423,23 +521,48 @@ export async function extractEpub(bytes, onProgress) {
     const title = (byTag(opf, 'title')[0]?.textContent || '').trim();
     const author = byTag(opf, 'creator').map(c => c.textContent.trim()).filter(Boolean).join(', ');
 
-    const paragraphs = [];
+    // Les notes sont souvent dans un autre fichier que leurs appels : on lit d'abord tout le livre.
+    const chapters = [], targets = new Set(), skip = new Set();
     for (let i = 0; i < spine.length; i++) {
         const file = zipFile(zip, resolvePath(baseDir, spine[i].href));
+        if (onProgress) onProgress((i + 1) / spine.length);
         if (!file) continue;
         const src = await file.async('string');
         let doc = new DOMParser().parseFromString(src, 'application/xhtml+xml');
         if (doc.getElementsByTagName('parsererror').length) doc = parseHtml(src);
         const body = byTag(doc, 'body')[0] || doc.documentElement;
-        paragraphs.push(...domToParagraphs(body));
-        if (onProgress) onProgress((i + 1) / spine.length);
+        const path = resolvePath(baseDir, spine[i].href).split('/').pop();
+        const found = findNoteCalls(body, path);
+        for (const c of found.calls) skip.add(c);
+        for (const t of found.targets) targets.add(t);
+        chapters.push({ body, path });
+    }
+    const paragraphs = [];
+    for (const { body, path } of chapters) {
+        for (const b of findNoteBlocks(body, targets, path)) skip.add(b);
+        const part = domToParagraphs(body, skip);
+        // Fichier réduit à son titre « Notes » une fois les notes retirées
+        if (part.filter(Boolean).every(isNotesHeading)) continue;
+        paragraphs.push(...part);
     }
     return { text: finalizeParagraphs(paragraphs), title, author };
 }
 
-/** Texte collé par l'utilisateur. */
-export function extractPasted(str) {
-    const text = textFromPlain(str);
+/**
+ * Texte collé par l'utilisateur. `html` : la version mise en forme que le presse-papiers fournit quand
+ * on copie depuis une page web ou un traitement de texte. Elle garde les vrais paragraphes (donc le
+ * début de chaque réplique) et l'exposant des appels de note, perdus dans le texte brut.
+ */
+export function extractPasted(str, html = '') {
+    let text = textFromPlain(str);
+    if (html) {
+        try {
+            const rich = extractHtmlString(html).text;
+            const size = s => s.replace(/\s/g, '').length;
+            // Seulement si elle contient bien tout le texte, et au moins autant de paragraphes
+            if (size(rich) >= size(text) * 0.75 && rich.split('\n').length >= text.split('\n').length * 0.8) text = rich;
+        } catch (e) { console.warn('Collage mis en forme illisible :', e); }
+    }
     const first = text.split('\n')[0] || '';
     const title = first.length <= 80 ? first : first.split(/\s+/).slice(0, 8).join(' ') + '…';
     return { text, title, author: '' };

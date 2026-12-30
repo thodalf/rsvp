@@ -17,11 +17,17 @@
 //    - « Porthos, vous… » : la personne nommée écoute, l'autre parle ;
 //    - alternance, seulement si exactement deux personnes se parlent (aucun tiers nommé dans les
 //      6 dernières répliques) et pas plus de 3 répliques devinées d'affilée.
+//    - la grammaire départage : « je suis contente » (accord), qui tutoie et qui vouvoie qui ;
 //    Une pensée (« se dit Milady ») garde sa couleur sans compter comme un tour de parole.
+// 4. La conjugaison (grammar.js) : au passé simple et à la 3e personne, ce qui suit l'incise est redevenu
+//    de la narration ; et dans un livre qui a perdu ses tirets, « je », « vous », le présent et
+//    l'impératif retrouvent les répliques.
+// Théâtre : le nom écrit devant la réplique suffit (speakerLabels).
 //    Mesures et réglages : tests/dialogues_eval.mjs sur des romans du projet Gutenberg.
 
 import { FLAG_PARAGRAPH_END } from './text.js';
 import { bookNames } from './recap.js';
+import { clues, isNarration, isSpeech, speakerGender } from './grammar.js';
 
 // Tiret de dialogue : « — », « – », ou « -- » (éditions Gutenberg en texte brut)
 const DIALOGUE_DASH = /^(?:[—–―]|--(?!-))/;
@@ -197,6 +203,52 @@ function firstNameAliases(sw, known) {
 }
 
 /**
+ * Théâtre, scénario, entretien : le nom de celui qui parle est écrit devant sa réplique
+ * (« HARPAGON. — Au voleur ! », « Rose : Tu viens ? », « CLÉANTE, à part. … »).
+ * Renvoie une Map : premier mot du paragraphe → { who, from : premier mot de la réplique }.
+ * Seulement si le livre est écrit ainsi : au moins deux noms qui reviennent, dans une bonne part des paragraphes.
+ */
+function speakerLabels(sw) {
+    const labels = new Map(), count = new Map();
+    let paras = 0;
+    for (let a = 0; a < sw.length;) {
+        let b = a;
+        while (b < sw.length && !sw[b].paraEnd) b++;
+        b++;
+        paras++;
+        const parts = [];
+        let k = a, caps = false;
+        for (; k < b - 1 && k - a < 4; k++) {
+            const c = sw[k].c;
+            if (!/^\p{Lu}/u.test(c)) break;
+            const upper = c.length >= 2 && c === c.toUpperCase();
+            if (k === a) caps = upper; else if (caps !== upper) break;
+            parts.push(c);
+            if (endsClause(sw[k].w)) { k++; break; }
+        }
+        if (parts.length && k > a) {
+            const last = sw[k - 1].w.replace(/\u00A0/g, ' ');
+            let from = -1;
+            if (/:\s*$/.test(last) || (caps && /\.\s*$/.test(last))) from = k;
+            else if (caps && k < b && DIALOGUE_DASH.test(sw[k].w)) from = k;
+            else if (caps && (/,\s*$/.test(last) || /^\(/.test(sw[k].w))) {
+                // didascalie : « , à part. », « (bas) »
+                for (let q = k; q < Math.min(b - 1, k + 12) && from < 0; q++) if (/[.:)]\s*$/u.test(sw[q].w.replace(/\u00A0/g, ' '))) from = q + 1;
+            }
+            if (from > 0 && from < b) {
+                const who = parts.map(x => caps ? x[0] + x.slice(1).toLowerCase() : x).join(' ');
+                labels.set(a, { who, from, to: b });
+                count.set(who, (count.get(who) || 0) + 1);
+            }
+        }
+        a = b;
+    }
+    for (const [a, l] of labels) if (count.get(l.who) < 3) labels.delete(a);
+    const people = new Set([...labels.values()].map(l => l.who));
+    return people.size >= 2 && labels.size >= 6 && labels.size >= paras * 0.25 ? labels : new Map();
+}
+
+/**
  * Retourne { names, ids, colors } : ids[i] = index dans names de la personne qui prononce le
  * token i, ou -1 (narration, ou interlocuteur incertain). `audit` (tests) : reçoit, pour chaque
  * réplique nommée par le livre, ce qui aurait été deviné sans ce nom.
@@ -208,17 +260,18 @@ export function buildSpeakers(tokens, text, audit = null) {
     const known = bookNames(tokens, text, 3);
     const alias = firstNameAliases(sw, known);
     for (const x of sw) x.nm = isKnownName(x.c, known);     // calculé une fois pour les deux passes
-    const shared = { sw, known, alias, genderHints: genderFromNarration(sw, alias), appositions: appositionAliases(sw, alias) };
-    const first = attribute(tokens, shared, null, null);
+    const shared = { sw, known, alias, genderHints: genderFromNarration(sw, alias), appositions: appositionAliases(sw, alias), labels: speakerLabels(sw) };
+    const first = attribute(tokens, text, shared, null, null);
+    shared.address = first.address;
     // Personnages qui parlent : nommés par une incise, ou interpellés par leur nom au moins deux fois
     // (« — Bonjour, Fiodor. ») — on ne parle pas à un lieu.
     const speakers = new Set(first.names.filter((_, k) => first.explicitCount[k] > 0));
     for (const [who, k] of first.addressedBy) if (k >= 2 && !PLACE_WORDS.has(who)) speakers.add(who);
-    const result = attribute(tokens, shared, audit, speakers);
+    const result = attribute(tokens, text, shared, audit, speakers);
     return { names: result.names, ids: result.ids, colors: assignColors(result.names, result.ids) };
 }
 
-function attribute(tokens, { sw, known, alias, genderHints, appositions }, audit, speakers) {
+function attribute(tokens, text, { sw, known, alias, genderHints, appositions, labels, address: knownAddress }, audit, speakers) {
     const n = tokens.words.length;
     const ids = new Int16Array(n).fill(-1);
     const names = [];
@@ -226,6 +279,13 @@ function attribute(tokens, { sw, known, alias, genderHints, appositions }, audit
     const gender = new Map(genderHints);   // personnage → 'f' | 'm' (narration, titre, article, pronom)
     const explicitBy = new Map(); // personnage → nombre de répliques où le livre le nomme
     const addressedBy = new Map(); // personnage → nombre de répliques où on l'interpelle par son nom
+    // Qui tutoie ou vouvoie qui, d'après les répliques nommées : « A>B » → [tu, vous]
+    const address = new Map();
+    const registerOf = (from, to) => {
+        const v = knownAddress && knownAddress.get(from + '>' + to);
+        if (!v || v[0] + v[1] < 2) return '';
+        return v[0] >= 5 * v[1] ? 'tu' : v[1] >= 5 * v[0] ? 'vous' : '';
+    };
     const canSpeak = key => !speakers || speakers.has(key);
     const idOf = key => {
         if (!nameId.has(key)) { nameId.set(key, names.length); names.push(key); }
@@ -423,6 +483,44 @@ function attribute(tokens, { sw, known, alias, genderHints, appositions }, audit
         else if (/^[«“]/.test(sw[i].w) && !/^[«“]\s*(?:[—–―]|--)/u.test(sw[i].w)) quoteTurns++;
     }
     const dashStyle = dashTurns >= 20 && dashTurns >= 3 * quoteTurns;
+    // Narrateur à la 1re personne (« je » dans les paragraphes sans réplique) : « je » ne prouve plus rien.
+    let narrated = 0, withI = 0;
+    for (let a = 0; a < sw.length && narrated < 400;) {
+        let b = a, marked = false;
+        while (b < sw.length) { if (/[«“»”]/.test(sw[b].w)) marked = true; if (sw[b++].paraEnd) break; }
+        if (!marked && !DIALOGUE_DASH.test(sw[a].w) && b - a > 25) {
+            narrated++;
+            if (clues(sw.slice(a, b).map(x => x.w).join(' ')).first >= 2) withI++;
+        }
+        a = b;
+    }
+    const firstPersonBook = narrated > 5 && withI / narrated > 0.3;
+    // Livre sans tirets ni guillemets (perdus à la copie) : la conjugaison et les incises désignent les
+    // paragraphes parlés. Seulement si le livre n'a presque aucune marque : là où les répliques sont
+    // marquées, un paragraphe sans marque est de la narration, quoi qu'il dise.
+    const spokenPara = new Uint8Array(sw.length);
+    let paraCount = 0;
+    for (const x of sw) if (x.paraEnd) paraCount++;
+    const straight = (text.match(/"/g) || []).length;       // guillemets droits mal appariés : marqué quand même
+    if (paraCount >= 20 && dialogueParas < paraCount * 0.04 && straight < paraCount * 0.1) {
+        const found = [];
+        for (let a = 0; a < sw.length;) {
+            let b = a, end1 = -1, tagAt = -1;
+            while (b < sw.length) {
+                const v = sw[b].c.toLowerCase();
+                if (b > a && b - a < 40 && tagAt < 0 && endsClause(sw[b - 1].w) && (SPEECH_VERBS.has(v.replace(PRONOUN_SUFFIX, '')) || THOUGHT_VERBS.has(v)) && !/^(?:fit|faisait|fait|began)$/.test(v)) tagAt = b;
+                if (end1 < 0 && sentenceEndAt(b)) end1 = b;
+                if (sw[b++].paraEnd) break;
+            }
+            const join = (x, y) => sw.slice(x, y).map(q => q.w).join(' ');
+            const head = join(a, tagAt > 0 ? tagAt : end1 < 0 ? b : end1 + 1);
+            const c = clues(head);
+            if (b - a <= 200 && !c.simple && !(c.first && firstPersonBook && !c.second) &&
+                (tagAt > 0 ? c.past === 0 || c.second + c.first > 0 : isSpeech(head, firstPersonBook) && !isNarration(join(a, b), firstPersonBook))) found.push(a);
+            a = b;
+        }
+        if (found.length >= 5) for (const a of found) spokenPara[a] = 1;
+    }
     if (audit) audit.strict = { strictBook, dialogueParas, mergedParas };
     // Guillemets jamais refermés (dans les 400 mots) : la réplique s'arrête à la fin de sa phrase.
     // Citation courte au milieu d'une phrase (« le «trésor» de la cathédrale », « appelé “le Roi” ») :
@@ -449,6 +547,19 @@ function attribute(tokens, { sw, known, alias, genderHints, appositions }, audit
         // phrase au milieu du paragraphe (« — Bonjour. — Bonjour. » collés dans le même paragraphe).
         // Dans un paragraphe fusionné, des guillemets ouverts après une fin de phrase commencent aussi
         // un nouveau tour.
+        const label = labels.get(a);
+        if (label) {
+            const id = idOf(label.who);
+            let aside = false;                     // didascalies entre parenthèses : pas dans la réplique
+            for (let i = label.from; i < label.to; i++) {
+                if (/\(/.test(sw[i].w)) aside = true;
+                if (!aside) for (let t = sw[i].t0; t < sw[i].t1; t++) ids[t] = id;
+                if (/\)/.test(sw[i].w)) aside = false;
+            }
+            explicitBy.set(label.who, (explicitBy.get(label.who) || 0) + 1);
+            a = label.to;
+            continue;
+        }
         const merged = mergedPara[a] === 1;
         let b = a;
         while (b < sw.length && !sw[b].paraEnd) {
@@ -467,7 +578,7 @@ function attribute(tokens, { sw, known, alias, genderHints, appositions }, audit
         // Long discours sur plusieurs paragraphes : chacun rouvre « sans que le précédent l'ait fermé.
         const reopened = continued && /^[«“]/.test(sw[a].w) && !/^[«“]\s*(?:[—–―]|--)/u.test(sw[a].w);
         const speech = new Uint8Array(b - a);
-        const dash = DIALOGUE_DASH.test(sw[a].w);
+        const dash = DIALOGUE_DASH.test(sw[a].w) || spokenPara[a] === 1;
         let any = false;
         // Réplique à tiret dans un paragraphe fusionné, ou guillemets jamais refermés : on ne sait pas
         // où la réplique finit ; elle s'arrête à la fin de sa première phrase (incise comprise).
@@ -608,6 +719,35 @@ function attribute(tokens, { sw, known, alias, genderHints, appositions }, audit
             }
         }
 
+        // 2 bis. La conjugaison : après la première phrase d'une réplique à tiret, rien n'indique où la
+        // narration reprend (« — Un instant ! l'arrêta Philippe. Il cligna des yeux, compta les billets… »).
+        // Une phrase au passé, à la 3e personne et sans « je » ni « vous » n'est pas dans sa bouche ; la
+        // narration dure jusqu'à une phrase qui, elle, est clairement parlée.
+        if (dash) {
+            let told = false, afterTag = false;
+            for (let s0 = a; s0 < b;) {
+                let s1 = s0;
+                while (s1 < b - 1 && !sentenceEndAt(s1)) s1++;
+                s1++;
+                let tag = false, spoken = false;
+                for (let k = s0; k < s1; k++) if (speech[k - a]) spoken = true; else tag = true;
+                if (s0 > a && spoken) {
+                    const s = sw.slice(s0, s1).map(x => x.w).join(' ');
+                    if (/[«»“”]/.test(s)) told = false;
+                    else if (told) {
+                        const c = clues(s);
+                        told = !(isSpeech(s, firstPersonBook) || c.marks || (c.present && !c.past));
+                    } else if (afterTag && isNarration(s, firstPersonBook)) told = true;
+                    if (told) {
+                        speech.fill(0, s0 - a, s1 - a);
+                        if (audit) (audit.told ||= []).push(s);
+                    }
+                }
+                afterTag = tag;                        // le récit reprend juste après l'incise, pas plus loin
+                s0 = s1;
+            }
+        }
+
         // Personnes nommées en apostrophe dans la réplique (« Porthos, vous… ») : elles écoutent.
         // Le nom peut tenir en plusieurs mots (« — Mes respects, Philippe Philippovitch. »).
         const addressed = new Set();
@@ -637,6 +777,14 @@ function attribute(tokens, { sw, known, alias, genderHints, appositions }, audit
         // « une voix féminine fit remarquer : ») : on ne devine pas.
         const someoneUnknown = (taggedUnknown && !pronoun && !speaker) || (!speaker && !intro && (sameParagraph ? announcesSomeone(a, firstSpeech) :
             lastNarration ? announcesSomeone(lastNarration[0], lastNarration[1]) && !continues(lastNarration[0], lastNarration[1]) : false));
+        // Ce que la réplique dit de celui qui parle : « je suis contente », et s'il dit « tu » ou « vous ».
+        let said = '';
+        for (let i = a; i < b; i++) if (speech[i - a]) said += sw[i].w + ' ';
+        const selfGender = speakerGender(said);
+        const tu = /(?:^|[^\p{L}])(?:tu|toi|te|t[’'](?=\p{L}))(?=[^\p{L}]|$)/iu.test(said) || /(?:^|[^\p{L}])t[’']\p{L}/iu.test(said), vous = /(?:^|[^\p{L}])vous(?=[^\p{L}]|$)/iu.test(said);
+        const register = tu && !vous ? 'tu' : vous && !tu ? 'vous' : '';
+        const contradicts = (who, other) => !!(selfGender && gender.get(who) && gender.get(who) !== selfGender) ||
+            !!(register && other && registerOf(who, other) && registerOf(who, other) !== register);
         const quotedAside = dashStyle && !dash && /^[«“]/.test(sw[a].w);
         const infer = () => {
             if (someoneUnknown) return [null, 'inconnu annoncé'];
@@ -671,6 +819,14 @@ function attribute(tokens, { sw, known, alias, genderHints, appositions }, audit
 
             // « d’Artagnan » et « le jeune homme » peuvent être la même personne : pas d'alternance.
             const doubtful = pair && pair.some(isDescription) && gender.get(pair[0]) && gender.get(pair[0]) === gender.get(pair[1]);
+            // La grammaire départage les deux : l'un ne peut pas avoir dit cette phrase, l'autre si.
+            if (pair && !doubtful) {
+                const [p, q] = pair, noP = contradicts(p, q), noQ = contradicts(q, p);
+                const fits = (who, other) => (selfGender && gender.get(who) === selfGender) || (register && registerOf(who, other) === register);
+                if (noP && !noQ && fits(q, p)) return [q, 'grammaire'];
+                if (noQ && !noP && fits(p, q)) return [p, 'grammaire'];
+                if (prevSpeaker && pair.includes(prevSpeaker) && contradicts(pair.find(x => x !== prevSpeaker), prevSpeaker)) return [null, 'grammaire contraire'];
+            }
             if (pair && !doubtful && prevSpeaker && pair.includes(prevSpeaker) && streak < 3)
                 return [pair.find(p => p !== prevSpeaker), 'alternance'];
             return [null, 'aucune'];
@@ -709,6 +865,14 @@ function attribute(tokens, { sw, known, alias, genderHints, appositions }, audit
                     v.set(guess, (v.get(guess) || 0) + 1);
                     votes.set(speaker, v);
                 }
+            }
+        }
+        if (explicit && register) {
+            const other = addressed.size === 1 ? [...addressed][0] : nextAddressee || (prevSpeaker !== speaker ? prevSpeaker : null);
+            if (other) {
+                const v = address.get(speaker + '>' + other) || [0, 0];
+                v[register === 'tu' ? 0 : 1]++;
+                address.set(speaker + '>' + other, v);
             }
         }
         if (explicit) explicitBy.set(speaker, (explicitBy.get(speaker) || 0) + 1);
@@ -768,7 +932,7 @@ function attribute(tokens, { sw, known, alias, genderHints, appositions }, audit
         for (let t = 0; t < n; t++) if (ids[t] >= 0 && remap[ids[t]] >= 0) ids[t] = remap[ids[t]];
     }
     const explicitCount = names.map(k => explicitBy.get(k) || 0);
-    return { names, ids, explicitCount, addressedBy };
+    return { names, ids, explicitCount, addressedBy, address };
 }
 
 /**
