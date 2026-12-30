@@ -124,7 +124,7 @@ with sync_playwright() as p:
     iphone = p.devices['iPhone 13']
     ictx = browser.new_context(**{k: v for k, v in iphone.items() if k != 'default_browser_type'})
     ip = ictx.new_page()
-    ip.goto(URL)
+    ip.goto(URL); ip.wait_for_timeout(500)      # le bouton apparaît une fois l'app démarrée
     check(ip.locator('#btnInstall').is_visible(), 'bouton « Installer » visible dans Safari')
     ip.click('#btnInstall')
     check(ip.locator('#dlgInstall[open]').count() == 1, 'guide d’installation affiché (Partager › Sur l’écran d’accueil)')
