@@ -5,6 +5,8 @@
 // ce qui permet de changer les réglages (longueur max…) sans perdre la position de lecture :
 // la position est mémorisée en offset de caractère dans ce texte, pas en numéro de mot.
 
+import { stripNotes, markDialogues } from './structure.js';
+
 const COMPOUND_SUFFIXES = new Set([
     'il', 'ils', 'elle', 'elles', 'on', 'je', 'tu', 'nous', 'vous', 'le', 'la', 'les', 'lui', 'leur',
     'moi', 'toi', 'en', 'y', 'ce', 'ci', 'là', 'même', 'mêmes', 'être', 't', 'dessus', 'dessous',
@@ -75,11 +77,11 @@ function isDecoration(p) {
 /** Construit le texte final à partir d'une liste de paragraphes bruts. */
 export function finalizeParagraphs(paragraphs) {
     const out = [];
-    for (const p of paragraphs) {
+    for (const p of stripNotes(paragraphs)) {
         const t = tidyParagraph(p);
         if (t && !isDecoration(t)) out.push(t);
     }
-    return out.join('\n');
+    return markDialogues(out.join('\n'));
 }
 
 /** Texte brut (.txt, Gutenberg…) → texte interne. */

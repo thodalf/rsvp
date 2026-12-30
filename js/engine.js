@@ -12,12 +12,16 @@ const RAMP = [1.8, 1.5, 1.3, 1.15, 1.05];
 // À 300 mots/min, +10 % prend ~2 min 30 de lecture continue, +50 % ~12 min.
 export const AUTO_PER_WORD = 0.04;
 
-// Reprise progressive après un mot à longue pause (fin de phrase, fin de paragraphe) : les mots
-// suivants restent un peu plus longtemps, pour que l'œil se recale avant de repartir à pleine vitesse.
-// Seuils en "poids" de pause (1 = mot normal, 3 = fin de phrase, 3.6 = fin de paragraphe).
-const SETTLE_LONG = 3.3, SETTLE_MEDIUM = 2;
-const SETTLE_AFTER_LONG = [1.4, 1.22, 1.1];     // après une fin de paragraphe
-const SETTLE_AFTER_MEDIUM = [1.25, 1.12, 1.05]; // après une fin de phrase
+// Reprise progressive : dès qu'un mot est resté plus longtemps que la normale (pause de fin de phrase,
+// mot long, nom propre, suite de petits mots), le ralentissement se dissipe mot après mot au lieu de
+// disparaître d'un coup. À chaque mot, il en reste au moins cette part.
+export const RELEASE = 0.6;
+
+// Petits mots qui s'enchaînent (« il y a de la », « et je ne le ») : chacun se lit en un éclair, mais
+// leur suite défile trop vite pour être comprise. Ralentis selon la longueur de la suite.
+const SMALL = 3;                                  // lettres au plus
+export const smallRunFactor = n => n < 3 ? 1 : n === 3 ? 1.25 : n === 4 ? 1.4 : 1.5;
+const letters = w => (w.match(/[\p{L}\p{N}]/gu) || []).length;
 
 export class RsvpEngine {
     constructor({ onWord, onState, onEnd }) {
@@ -33,7 +37,8 @@ export class RsvpEngine {
         this.properMult = 1;        // 1 = pas de pause sur les noms propres
         this.autoSpeed = false;     // accélération progressive pendant la lecture
         this.autoSpeedMax = 1.5;    // plafond : 1.5 = jusqu'à +50 % de la vitesse choisie
-        this.settle = true;         // reprise progressive après une longue pause
+        this.settle = true;         // reprise progressive après un mot long ou une pause
+        this.smallWords = true;     // ralentir les suites de petits mots
         this.boost = 0;             // mots/min gagnés par l'accélération
         this._streak = 0;           // mots lus d'affilée depuis le dernier palier
         this.onBoost = () => {};
@@ -47,8 +52,9 @@ export class RsvpEngine {
         this.pause();
         this.tokens = tokens;
         const n = tokens.words.length;
+        this._weights = this._computeWeights();
         this._cum = new Float64Array(n + 1);
-        for (let i = 0; i < n; i++) this._cum[i + 1] = this._cum[i] + this._weight(i);
+        for (let i = 0; i < n; i++) this._cum[i + 1] = this._cum[i] + this._weights[i];
         this.index = Math.max(0, Math.min(index, n - 1));
         this.onWord(this.index);
     }
@@ -60,22 +66,36 @@ export class RsvpEngine {
     /** Durée de pause propre au mot i (ponctuation, paragraphe), selon le réglage des pauses. */
     _pause(i) { return 1 + (this.tokens.weights[i] - 1) * this.pauses; }
 
-    _weight(i) {
-        let w = this._pause(i);
-        if (this.tokens.flags[i] & FLAG_PROPER_NOUN) w *= this.properMult;
-        if (this.settle) w *= this._settleFactor(i);
-        return w;
+    /** Durée relative du mot i, tout compris (1 = mot ordinaire). */
+    _weight(i) { return this._weights[i]; }
+
+    _computeWeights() {
+        const { words, flags } = this.tokens;
+        const n = words.length;
+        const out = new Float64Array(n);
+        for (let i = 0; i < n; i++) {
+            out[i] = this._pause(i);
+            if (flags[i] & FLAG_PROPER_NOUN) out[i] *= this.properMult;
+        }
+        if (this.smallWords) {
+            for (let a = 0; a < n;) {
+                if (letters(words[a]) > SMALL) { a++; continue; }
+                let b = a + 1;
+                // la suite s'arrête après une ponctuation, qui marque déjà une pause
+                while (b < n && letters(words[b]) <= SMALL && !/[.,;:!?…»”)]$/.test(words[b - 1])) b++;
+                const f = smallRunFactor(b - a);
+                for (let i = a; i < b; i++) out[i] = Math.max(out[i], f);
+                a = b;
+            }
+        }
+        if (this.settle) for (let i = 1; i < n; i++) out[i] = Math.max(out[i], 1 + (out[i - 1] - 1) * RELEASE);
+        return out;
     }
 
-    /** Ralentissement des 3 mots qui suivent une longue pause (le plus fort des cas applicables). */
-    _settleFactor(i) {
-        let f = 1;
-        for (let back = 1; back <= 3 && i - back >= 0; back++) {
-            const p = this._pause(i - back);
-            const curve = p >= SETTLE_LONG ? SETTLE_AFTER_LONG : p >= SETTLE_MEDIUM ? SETTLE_AFTER_MEDIUM : null;
-            if (curve) f = Math.max(f, curve[back - 1]);
-        }
-        return f;
+    setSmallWords(on) {
+        if (on === this.smallWords) return;
+        this.smallWords = on;
+        if (this.tokens) this.load(this.tokens, this.index);
     }
 
     setSettle(on) {
@@ -84,7 +104,6 @@ export class RsvpEngine {
         if (this.tokens) this.load(this.tokens, this.index);
     }
 
-    /** Vitesse réellement appliquée (vitesse choisie + accélération acquise). */
     /** Vitesse affichée (arrondie) ; le moteur utilise la valeur exacte. */
     get effectiveWpm() { return Math.round(this.wpm + this.boost); }
 

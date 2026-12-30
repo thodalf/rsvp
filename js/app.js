@@ -1,6 +1,7 @@
 // Interface : bibliothèque, import, lecteur, réglages, synchronisation.
 
 import { tokenize, pivotIndex, indexAtOffset } from './text.js';
+import { prepareText } from './structure.js';
 import { extractAny, extractPasted, extractPdf } from './extract.js';
 import { searchGutenberg, downloadGutenberg, importFromUrl, searchGoogleBooks, downloadGoogleBook } from './sources.js';
 import { buildMoodMap, MOODS, MOOD_SEGMENT } from './mood.js';
@@ -118,6 +119,7 @@ function applySettings() {
     if (engine.pauses !== settings.pauses) engine.setPauses(settings.pauses);
     engine.setProperMult(settings.properPause);
     engine.setSettle(settings.settle);
+    engine.setSmallWords(settings.smallWords);
     ambience.setVolume(settings.musicVolume);
     if (!settings.music) ambience.shutdown();
     $('wpmOut').textContent = engine.effectiveWpm;
@@ -152,6 +154,7 @@ function fillSettingsForm() {
     $('sRecap').checked = settings.recap;
     $('sSpeaker').checked = settings.speaker;
     $('sSettle').checked = settings.settle;
+    $('sSmall').checked = settings.smallWords;
     $('sFontScale').value = String(settings.fontScale);
     $('sFont').value = settings.font;
     $('sTheme').value = settings.theme;
@@ -181,6 +184,7 @@ function bindSettingsForm() {
         if (current) { scheduleSpeakers(); renderSpeaker(engine.index); }
     });
     $('sSettle').addEventListener('change', e => updateSettings({ settle: e.target.checked }));
+    $('sSmall').addEventListener('change', e => updateSettings({ smallWords: e.target.checked }));
     $('sFontScale').addEventListener('change', e => updateSettings({ fontScale: Number(e.target.value) }));
     $('sFont').addEventListener('change', e => updateSettings({ font: e.target.value }));
     $('sTheme').addEventListener('change', e => updateSettings({ theme: e.target.value }));
@@ -444,10 +448,24 @@ async function submitUrl(e) {
     }
 }
 
+let pastedRich = null;      // { plain, html } : dernier collage, avec sa mise en forme
+
+function rememberPaste(e) {
+    const html = e.clipboardData && e.clipboardData.getData('text/html');
+    // Un collage qui remplace tout le contenu : la version mise en forme correspond au champ entier
+    const el = $('pText');
+    const whole = el.selectionStart === 0 && el.selectionEnd === el.value.length;
+    pastedRich = null;
+    if (html && whole) setTimeout(() => { pastedRich = { plain: el.value.trim(), html }; }, 0);
+}
+
 async function submitPaste(e) {
     e.preventDefault();
     const raw = $('pText').value;
-    const result = extractPasted(raw);
+    // Mise en forme d'origine du collage, si le texte n'a pas été retouché depuis
+    const html = pastedRich && pastedRich.plain === raw.trim() ? pastedRich.html : '';
+    pastedRich = null;
+    const result = extractPasted(raw, html);
     if (result.text.replace(/\s/g, '').length < 2) { toast('Le texte est vide.', { error: true }); return; }
     const t = $('pTitleInput').value.trim();
     if (t) result.title = t;
@@ -485,6 +503,8 @@ async function openBook(id) {
         }
     }
 
+    // Livres importés avant : notes masquées, répliques marquées. Même longueur, la position reste valable.
+    text = prepareText(text);
     const tokens = tokenize(text, settings.maxLen);
     current = { book, text, tokens };
     scheduleSpeakers();
@@ -907,6 +927,7 @@ function bindLibrary() {
     document.querySelectorAll('.source-tabs .tab').forEach(t => t.addEventListener('click', () => setCatalog(t.dataset.source)));
     $('btnUrl').addEventListener('click', () => { $('dlgUrl').showModal(); $('uInput').focus(); });
     $('uForm').addEventListener('submit', submitUrl);
+    $('pText').addEventListener('paste', rememberPaste);
     $('btnPaste').addEventListener('click', () => { $('dlgPaste').showModal(); $('pText').focus(); });
     $('pForm').addEventListener('submit', submitPaste);
     $('busyCancel').addEventListener('click', () => { if (busyCtrl) busyCtrl.abort(); unbusy(); });

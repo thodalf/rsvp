@@ -212,28 +212,108 @@ await test('pause sur les noms propres allonge leur durée sans changer la vites
     const total = t.words.reduce((a, _, i) => a + w(i), 0);
     assert.ok(Math.abs(total - t.words.length * 100) < 1e-6, 'moyenne = 100 ms à 600 mots/min');
 });
-await test('reprise progressive après une fin de phrase, vitesse moyenne conservée', async () => {
-    const { RsvpEngine } = await import('../js/engine.js');
+await test('reprise lissée après une pause ou un mot long, vitesse moyenne conservée', async () => {
+    const { RsvpEngine, RELEASE } = await import('../js/engine.js');
     const e = new RsvpEngine({});
-    e.pauses = 1; e.properMult = 1; e.setWpm(300);
-    const t = tokenize('le chat dort sur le tapis rouge. Il se lève puis il mange sa pâtée tranquillement dans la cuisine');
+    e.setWpm(300); e.smallWords = false;
+    const t = tokenize('Le chat dort sur le tapis rouge. Ensuite il mange tranquillement une bonne pâtée dans la cuisine bleue avec appétit');
     e.load(t);
-    const w = i => e._weight(i) * e._unit();
+    const d = t.words.map((_, i) => e._weight(i) * e._unit());
     const end = t.words.indexOf('rouge.');
-    // les 3 mots après le point ralentissent de moins en moins, puis retour à la normale
-    assert.ok(w(end + 1) > w(end + 2) && w(end + 2) > w(end + 3) && w(end + 3) > w(end + 4), [1, 2, 3, 4].map(k => w(end + k).toFixed(1)).join(' '));
-    assert.ok(Math.abs(w(end + 5) - w(end + 6)) < 1e-9 || e._settleFactor(end + 5) === 1);
-    const total = t.words.reduce((a, _, i) => a + w(i), 0);
-    assert.ok(Math.abs(total - t.words.length * 200) < 1e-6, 'moyenne = 200 ms à 300 mots/min');
-    // désactivable, et sans effet en vitesse constante (pauses = 0)
+    for (let k = 1; k < 5; k++) assert.ok(d[end + k] < d[end + k - 1], 'ralentit de moins en moins');
+    for (let i = 1; i < d.length; i++) assert.ok(d[i - 1] / d[i] < 1 / RELEASE, `pas de saut brusque : ${t.words[i - 1]} → ${t.words[i]}`);
+    const long = t.words.indexOf('tranquillement');
+    if (long >= 0) assert.ok(e._weight(long + 1) > 1, 'aussi après un mot long');
+    assert.ok(Math.abs(d.reduce((a, b) => a + b, 0) - d.length * 200) < 1e-6, 'moyenne = 200 ms à 300 mots/min');
     e.setSettle(false);
-    assert.equal(e._weight(end + 1), e._pause(end + 1));
-    e.setSettle(true); e.setPauses(0);
-    assert.equal(e._settleFactor(end + 1), 1);
-    // un paragraphe ralentit davantage qu'une phrase
-    const t2 = tokenize('un deux trois quatre.\nCinq six sept huit. Neuf dix onze douze');
-    const e2 = new RsvpEngine({}); e2.load(t2);
-    assert.ok(e2._settleFactor(4) > e2._settleFactor(8), `${e2._settleFactor(4)} > ${e2._settleFactor(8)}`);
+    assert.equal(e._weight(end + 1), 1);
+});
+await test('petits mots enchaînés : plus lents, de plus en plus selon leur nombre', async () => {
+    const { RsvpEngine } = await import('../js/engine.js');
+    const e = new RsvpEngine({}); e.settle = false;
+    const t = tokenize('maison verte il y a de la soupe chaude avec du pain maison et je ne marchais');
+    e.load(t);
+    const w = x => e._weight(t.words.indexOf(x));
+    assert.equal(w('verte'), 1);
+    assert.equal(w('y'), 1.5);
+    assert.equal(w('du'), 1, 'un petit mot seul n’est pas ralenti');
+    assert.equal(w('je'), 1.25);
+    e.setSmallWords(false);
+    assert.equal(w('y'), 1);
+});
+await test('notes de bas de page : retirées avec leurs appels, sans décaler la position', async () => {
+    const { prepareText, noteRanges } = await import('../js/structure.js');
+    const old = 'Il habitait l’étage noble1 de la maison.\n— Merci2, dit Paul. (1) Premier étage.\n(2) En français dans le texte.\nII\nLe soir tombait.';
+    const now = prepareText(old);
+    assert.equal(now.length, old.length);
+    assert.equal(now.replace(/ +/g, ' ').split('\n').map(x => x.trim()).filter(Boolean).join('|'), 'Il habitait l’étage noble de la maison.|— Merci , dit Paul.|II|Le soir tombait.');
+    assert.equal(tokenize(now).words.some(w => w.endsWith('Merci,')), true);
+    assert.equal(prepareText(now), now, 'sans effet la deuxième fois');
+    // listes, dates et parenthèses ne sont pas des notes
+    for (const t of ['Il faut :\n1. Ouvrir la porte.\n2. Entrer.\n3. Sortir.', 'Le journal\n2 janvier. Il neige.\n3 janvier. Il pleut.', '(1) Seul exemple sans appel.', 'En 1899 le CO2 et la rue 7 existaient.'])
+        assert.deepEqual(noteRanges(t), [], t);
+    // Fichier texte à la façon de Gutenberg
+    assert.equal(textFromPlain('Il vit la verste[1] et partit.\n\nPuis il revint.\n\n[1] Un kilomètre environ.\n\nFin du voyage.'), 'Il vit la verste et partit.\nPuis il revint.\nFin du voyage.');
+    // Page web : exposants, liens, section « Notes » ; un sommaire numéroté reste intact
+    const html = '<html><body><p><a href="#c1">1</a></p><h2 id="c1">Chapitre</h2><p>Il monta à l’étage noble<sup><a href="#n1" id="r1">1</a></sup>, puis s’arrêta longtemps sur le palier.</p><p>Il attendit là encore une bonne heure<a href="#n2">[2]</a> avant de sonner.</p><h3>Notes</h3><ol><li id="n1">Premier étage.</li><li><a id="n2"></a>Soit soixante minutes.</li></ol></body></html>';
+    const text = extractHtmlString(html).text;
+    assert.ok(text.includes('noble, puis') && text.includes('heure avant') && text.includes('Chapitre'), text);
+    assert.ok(!/Premier|soixante|Notes/.test(text), text);
+});
+await test('EPUB : notes rangées dans un autre fichier retirées', async () => {
+    const z = new JSZip();
+    const page = b => `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>${b}</body></html>`;
+    z.file('META-INF/container.xml', '<container><rootfiles><rootfile full-path="OPS/c.opf"/></rootfiles></container>');
+    z.file('OPS/c.opf', '<package><metadata><title>Essai</title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="n" href="n.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="n"/></spine></package>');
+    z.file('OPS/a.xhtml', page('<p>Il monta lentement jusqu’à l’étage noble<a href="n.xhtml#x1">1</a> de la maison.</p><p>— Entrez.</p>'));
+    z.file('OPS/n.xhtml', page('<h2>Notes</h2><p id="x1"><a href="a.xhtml">1</a>. Premier étage.</p>'));
+    const r = await extractAny(await z.generateAsync({ type: 'uint8array' }), { name: 'e.epub' });
+    assert.equal(r.text, 'Il monta lentement jusqu’à l’étage noble de la maison.\n— Entrez.');
+});
+await test('PDF : notes en petits caractères et appels en exposant retirés', async () => {
+    const { assemblePdfPages } = await import('../js/extract.js');
+    const it = (str, x, y, h, w = str.length * h * 0.5, hasEOL = false) => ({ str, transform: [h, 0, 0, h, x, y], width: w, height: h, hasEOL });
+    const line = (s, y, h = 12) => it(s, 50, y, h, s.length * h * 0.5, true);
+    const page = pdfItemsToLines([
+        line('Le chien monta jusqu’à la porte de son maître inconnu', 700), it('à l’étage noble', 50, 685, 12, 90), it('1', 140, 689, 7, 4), it('. Il attendit ensuite longtemps.', 144, 685, 12, 190, true),
+        line('— La surface est de 12 m² et 30 km, dit le gardien du lieu.', 670),
+        line('1 Premier étage, en russe, avec une longue explication qui', 100, 9), line('continue sur la ligne suivante.', 89, 9)
+    ]);
+    const text = assemblePdfPages([page]);
+    assert.ok(text.includes('noble. Il attendit'), text);
+    assert.ok(!/Premier|continue/.test(text) && text.includes('12 m²'), text);
+});
+await test('répliques marquées dès l’import', async () => {
+    const { markDialogues } = await import('../js/structure.js');
+    assert.equal(markDialogues('- Tu viens ?\n- Oui, dit-il.\n- Alors partons !\nIl sortit.'), '— Tu viens ?\n— Oui, dit-il.\n— Alors partons !\nIl sortit.');
+    assert.equal(markDialogues('- Farine\n- Sucre\n- Beurre\n- Sel'), '- Farine\n- Sucre\n- Beurre\n- Sel');
+    assert.equal(markDialogues('Il entra. — Bonjour ! — Entrez.'), 'Il entra.\n— Bonjour !\n— Entrez.');
+    assert.equal(markDialogues('Paul — un ami — entra.'), 'Paul — un ami — entra.');
+    const { extractPasted } = await import('../js/extract.js');
+    const r = extractPasted('Il entra. — Bonjour. Oui. Il sourit encore longtemps.', '<html><body><p>Il entra.</p><p>— Bonjour.</p><p>Oui.</p><p>Il sourit encore longtemps.</p></body></html>');
+    assert.equal(r.text.split('\n').length, 4, 'la mise en forme du collage est utilisée');
+});
+await test('conjugaison : parole ou récit', async () => {
+    const { isNarration, isSpeech, speakerGender } = await import('../js/grammar.js');
+    for (const s of ['Il cligna des yeux, compta les billets et partit.', 'La porte du couloir s’ouvrit.', 'Les flacons tintèrent dans le placard.']) assert.ok(isNarration(s) && !isSpeech(s), s);
+    for (const s of ['Venez, je vous attends.', 'Tu ne comprends rien !', 'Je vous ai déjà répondu hier.']) assert.ok(isSpeech(s) && !isNarration(s), s);
+    assert.ok(!isNarration('Zina est ici.'));
+    assert.equal(speakerGender('Je suis très contente.'), 'f');
+    assert.equal(speakerGender('Mais je suis fatigué.'), 'm');
+    assert.equal(speakerGender('Je suis ici.'), '');
+    const { buildSpeakers } = await import('../js/dialogue.js');
+    const color = text => { const t = tokenize(text, 13); const { names, ids } = buildSpeakers(t, text); return w => { const i = t.words.findIndex(x => x.includes(w)); assert.ok(i >= 0, w); return ids[i] < 0 ? null : names[ids[i]]; }; };
+    const intro = 'Marius et Cosette et Marius et Cosette et Marius et Cosette parlaient.\n';
+    // après l'incise, le récit reprend
+    const c = color(intro + '— Un instant ! dit Marius. Il cligna des yeux, compta les billets. — Tenez !');
+    assert.deepEqual([c('instant'), c('cligna'), c('billets')], ['Marius', null, null]);
+    // livre qui a perdu ses tirets
+    const bare = Array.from({ length: 20 }, (_, k) => `Le jardin numéro ${k} dormait sous la neige et personne ne passait.`).join('\n');
+    const d = color(intro + bare + '\nVous êtes en retard, dit Marius.\nJe vous demande pardon, répondit Cosette.\nVenez vite, dit Marius.\nTu crois ? demanda Cosette.\nJe le crois, dit Marius.\nMarius regarda la grille.');
+    assert.deepEqual([d('retard'), d('pardon'), d('crois'), d('grille')], ['Marius', 'Cosette', 'Cosette', null]);
+    // théâtre
+    const th = color(Array(3).fill('HARPAGON. — Au voleur !\nLA FLÈCHE, à part. Quel avare !\nCLÉANTE (bas) : Mon père arrive.').join('\n'));
+    assert.deepEqual([th('voleur'), th('avare'), th('part'), th('père')], ['Harpagon', 'La Flèche', null, 'Cléante']);
 });
 await test('résumés : passages par chapitre et par changement de scène, jamais dans un dialogue', async () => {
     const { buildSegments, recapFor } = await import('../js/recap.js');

@@ -73,9 +73,14 @@ officiel de Gutenberg.
   d’énergie) : une vidéo noire muette en boucle, avec piste son silencieuse, plein écran derrière le
   contenu et quasi transparente — Chrome ne garde l’écran allumé que pour une vidéo visible et assez
   grande. L’état réel s’affiche dans Réglages › Lecture ; un message prévient si rien ne tient.
-- **Reprise progressive** après une fin de phrase ou de paragraphe : les 3 mots suivants restent un
-  peu plus longtemps (×1,25 → ×1,05 après une phrase, ×1,4 → ×1,1 après un paragraphe) pour que l’œil
-  se recale. Le temps est compensé ailleurs : la vitesse affichée reste la vitesse réelle.
+- **Reprise progressive** après tout mot resté plus longtemps (pause de phrase, mot long, nom propre,
+  petits mots) : le ralentissement se dissipe mot après mot, sans jamais accélérer de plus de ×1,67
+  d'un mot au suivant. Le temps est compensé ailleurs : la vitesse affichée reste la vitesse réelle.
+- **Petits mots enchaînés** (« il y a de la ») : à partir de 3 mots de 3 lettres ou moins, ralentis de
+  25 à 50 % selon la longueur de la suite. Désactivable.
+- **Notes de bas de page** et leurs appels retirés : repérés à l'import par la mise en forme (exposant et
+  petits caractères d'un PDF, liens et balises d'un EPUB ou d'une page web), sinon par la numérotation.
+  Les livres déjà importés en profitent aussi, sans perdre la position de lecture.
 - **Résumé avant chaque chapitre**, ou à un changement de scène quand il n’y a pas de chapitres
   (paragraphe qui change de moment : « Le lendemain », « Pendant ce temps », « The next morning »…, sinon
   entre deux paragraphes de narration ; jamais au milieu d’un dialogue, au moins ~600 mots entre deux).
@@ -99,7 +104,12 @@ officiel de Gutenberg.
   Texte à la mise en forme abîmée (PDF, ancien import : répliques collées dans de longs paragraphes,
   guillemets jamais refermés) : chaque réplique s’arrête à la fin de sa phrase et seules celles dont le
   livre nomme l’auteur sont colorées ; une citation courte (« le «trésor» ») reste de la narration.
-  Texte collé : une ligne = un paragraphe, sauf texte coupé à largeur fixe (Gutenberg, mails).
+  Mise en forme d'origine : les répliques sont marquées dès l'import (tiret, paragraphe à elles, guillemets
+  courbes) ; un texte collé garde les paragraphes de la page copiée ; au théâtre, le nom écrit devant la
+  réplique suffit. Conjugaison (`js/grammar.js`) : le passé simple à la 3e personne signale le retour au
+  récit ; « je », « vous », présent et impératif retrouvent les répliques d'un livre sans tirets ; accord
+  (« je suis contente ») et tutoiement départagent deux interlocuteurs.
+  Texte collé brut : une ligne = un paragraphe, sauf texte coupé à largeur fixe (Gutenberg, mails).
   Réglages : `node tests/dialogues_eval.mjs roman.txt` mesure chaque règle sur de vrais romans.
   Sur un roman annoté à la main (98 répliques, deux extraits dont un jamais vu pendant les réglages) :
   98 % des répliques colorées le sont correctement, la moitié des répliques sont colorées, aucune
@@ -171,6 +181,8 @@ js/pwa.js         installation, mises à jour, partage, ouverture de fichiers, h
 js/wakelock.js    écran maintenu allumé pendant la lecture (Wake Lock + vidéo de secours)
 js/recap.js       résumés avant chaque chapitre (passages, lieu, personnages, phrase-clé)
 js/dialogue.js    dialogues : qui parle, couleur de chaque personnage
+js/grammar.js     conjugaison : parole ou récit
+js/structure.js   notes de bas de page, début des répliques
 js/speakers-worker.js  même analyse, hors du fil d'affichage
 js/config.js      configuration Firebase (remplie par build.js)
 sw.js             service worker (hors ligne, partage, mises à jour)
